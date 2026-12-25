@@ -18,6 +18,7 @@ import {
   clearNonEssentialUiStorage,
   readAppSettings,
   writeAppSettings,
+  recordLoginSession,
 } from './lib/clientStorage';
 import { ToastProvider, useToast } from './components/ToastProvider';
 import { LandingPage } from './pages/LandingPage';
@@ -25,6 +26,7 @@ import { LoginPage } from './pages/LoginPage';
 import { ApotekerPage, type WorkspaceView } from './pages/ApotekerPage';
 import { ProfilPage } from './pages/ProfilPage';
 import { PasienPage } from './pages/PasienPage';
+import { AdminPage } from './pages/AdminPage';
 import { CookieBanner } from './components/CookieBanner';
 import type {
   AppSettings,
@@ -40,13 +42,27 @@ type ParsedRoute =
   | { view: 'home' }
   | { view: 'login'; mode: 'login' | 'register' }
   | { view: 'workspace'; section: WorkspaceView }
-  | { view: 'pasien'; token: string };
+  | { view: 'pasien'; token: string }
+  | { view: 'admin' };
+
+const LAST_ACTIVE_KEY = 'suaraetiket_last_active';
+const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
 
 function parseHashRoute(rawHash: string): ParsedRoute {
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '';
+  if (pathname.startsWith('/e/')) {
+    const token = decodeURIComponent(pathname.slice(3)).split('/')[0].trim();
+    if (token) return { view: 'pasien', token };
+  }
+  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
+    return { view: 'admin' };
+  }
+
   const cleaned = rawHash.replace(/^#/, '') || '/';
   const [pathPart, queryPart = ''] = cleaned.split('?');
   const path = pathPart.startsWith('/') ? pathPart : `/${pathPart}`;
 
+  if (path === '/admin') return { view: 'admin' };
   if (path === '/login') {
     const params = new URLSearchParams(queryPart);
     const mode = params.get('mode') === 'register' ? 'register' : 'login';
@@ -112,12 +128,23 @@ function AppContent({
   const [notifications, setNotifications] = useState<NotifikasiItem[]>([]);
   const [dataReady, setDataReady] = useState<boolean>(false);
 
-  useEffect(() => {
-    const onHashChange = () => {
-      setRoute(parseHashRoute(window.location.hash));
-    };
-    window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+  // Inactivity timeout tracking (12 hours)
+  const handleSignOut = useCallback(async () => {
+    clearNonEssentialUiStorage();
+    await signOutPharmacist('local');
+    setSession(null);
+    setProfile(null);
+    setNotifications([]);
+    await refreshMasterData(false);
+    navigateHash('#/');
+  }, []);
+
+  const navigateHash = useCallback((target: string) => {
+    if (window.location.hash !== target) {
+      window.location.hash = target;
+    } else {
+      setRoute(parseHashRoute(target));
+    }
   }, []);
 
   const refreshMasterData = useCallback(async (includeInactive: boolean) => {
@@ -125,6 +152,55 @@ function AppContent({
     setFaskesList(res.faskes);
     setObatList(res.obat);
     setAturanList(res.aturan);
+  }, []);
+
+  useEffect(() => {
+    const updateActiveTime = () => {
+      try {
+        localStorage.setItem(LAST_ACTIVE_KEY, String(Date.now()));
+      } catch {
+        // ignore
+      }
+    };
+
+    updateActiveTime();
+    const events = ['mousemove', 'keydown', 'click', 'touchstart', 'scroll'];
+    for (const ev of events) {
+      window.addEventListener(ev, updateActiveTime, { passive: true });
+    }
+
+    const interval = setInterval(() => {
+      if (!session) return;
+      try {
+        const lastRaw = localStorage.getItem(LAST_ACTIVE_KEY);
+        const last = lastRaw ? Number(lastRaw) : Date.now();
+        if (Date.now() - last > TWELVE_HOURS_MS) {
+          handleSignOut();
+          showToast({
+            tone: 'info',
+            title: 'Sesi berakhir',
+            message: 'Sesi login berakhir otomatis karena tidak aktif selama 12 jam.',
+          });
+        }
+      } catch {
+        // ignore
+      }
+    }, 60000);
+
+    return () => {
+      for (const ev of events) {
+        window.removeEventListener(ev, updateActiveTime);
+      }
+      clearInterval(interval);
+    };
+  }, [session, handleSignOut, showToast]);
+
+  useEffect(() => {
+    const onHashChange = () => {
+      setRoute(parseHashRoute(window.location.hash));
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
   }, []);
 
   const loadAccountContext = useCallback(async (userId: string) => {
@@ -153,6 +229,9 @@ function AppContent({
       .then(async (current) => {
         if (!active) return;
         setSession(current);
+        if (current?.user.email) {
+          recordLoginSession(current.user.email);
+        }
         if (current?.user.id) {
           await loadAccountContext(current.user.id);
         } else {
@@ -170,6 +249,9 @@ function AppContent({
     const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
       if (!active) return;
       setSession(nextSession);
+      if (nextSession?.user.email) {
+        recordLoginSession(nextSession.user.email);
+      }
       if (nextSession?.user.id) {
         loadAccountContext(nextSession.user.id);
         refreshMasterData(true);
@@ -185,14 +267,6 @@ function AppContent({
       sub.subscription.unsubscribe();
     };
   }, [refreshMasterData, loadAccountContext]);
-
-  const navigateHash = useCallback((target: string) => {
-    if (window.location.hash !== target) {
-      window.location.hash = target;
-    } else {
-      setRoute(parseHashRoute(target));
-    }
-  }, []);
 
   useEffect(() => {
     if (!authReady) return;
@@ -244,16 +318,6 @@ function AppContent({
     showToast({ tone: 'info', title: 'Riwayat notifikasi dibersihkan' });
   }
 
-  async function handleSignOut() {
-    clearNonEssentialUiStorage();
-    await signOutPharmacist('local');
-    setSession(null);
-    setProfile(null);
-    setNotifications([]);
-    await refreshMasterData(false);
-    navigateHash('#/');
-  }
-
   async function handleGlobalSignOut() {
     clearNonEssentialUiStorage();
     setSession(null);
@@ -276,6 +340,12 @@ function AppContent({
   const namaInstansi = (profile?.nama_instansi || metaNamaInstansi || '').trim();
   const needsOnboarding = Boolean(session && profileLoaded && !namaInstansi);
 
+  const isAdminUser = Boolean(
+    session?.user.email === 'admin@suaraetiket.id' ||
+      profile?.peran === 'admin' ||
+      session?.user.user_metadata?.peran === 'admin'
+  );
+
   if (!dataReady || !authReady || (session && !profileLoaded)) {
     return (
       <main className="loading-screen" id="konten-utama" role="status" aria-live="polite">
@@ -295,6 +365,35 @@ function AppContent({
           token={route.token}
           onSubmitToken={(tok) => navigateHash(`#/e/${encodeURIComponent(tok)}`)}
         />
+      ) : route.view === 'admin' ? (
+        isAdminUser ? (
+          <AdminPage
+            userEmail={session?.user.email ?? 'admin@suaraetiket.id'}
+            faskesList={faskesList}
+            obatList={obatList}
+            aturanList={aturanList}
+            notifications={notifications}
+            onRefreshMasterData={() => refreshMasterData(true)}
+            onSignOut={handleSignOut}
+            onNotify={handleNotify}
+          />
+        ) : (
+          (() => {
+            useEffect(() => {
+              showToast({
+                tone: 'error',
+                title: 'Akses Ditolak',
+                message: 'Halaman administrator hanya dapat diakses oleh akun admin.',
+              });
+              navigateHash('#/beranda');
+            }, []);
+            return (
+              <main className="loading-screen" role="status">
+                <p>Mengarahkan ke Beranda…</p>
+              </main>
+            );
+          })()
+        )
       ) : route.view === 'workspace' && session ? (
         needsOnboarding ? (
           <ProfilPage

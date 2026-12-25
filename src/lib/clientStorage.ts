@@ -166,3 +166,43 @@ export function writeSidebarCollapsed(collapsed: boolean): void {
     // Abaikan
   }
 }
+
+export interface LoginSessionRecord {
+  id: string;
+  email: string;
+  timestamp: string;
+  device: string;
+}
+
+const LS_LOGIN_SESSIONS = 'suaraetiket_login_sessions';
+
+export function recordLoginSession(email: string): void {
+  try {
+    const raw = localStorage.getItem(LS_LOGIN_SESSIONS);
+    const list: LoginSessionRecord[] = raw ? JSON.parse(raw) : [];
+    const now = Date.now();
+    if (list.length > 0 && list[0].email === email && now - new Date(list[0].timestamp).getTime() < 30000) {
+      return;
+    }
+    const record: LoginSessionRecord = {
+      id: Math.random().toString(36).slice(2, 9),
+      email,
+      timestamp: new Date().toISOString(),
+      device: typeof navigator !== 'undefined' && /Mobi|Android/i.test(navigator.userAgent) ? 'Perangkat Seluler' : 'Komputer Desktop',
+    };
+    const next = [record, ...list].slice(0, 15);
+    localStorage.setItem(LS_LOGIN_SESSIONS, JSON.stringify(next));
+  } catch {
+    // ignore
+  }
+}
+
+export function readLoginSessions(): LoginSessionRecord[] {
+  try {
+    const raw = localStorage.getItem(LS_LOGIN_SESSIONS);
+    if (!raw) return [];
+    return JSON.parse(raw) as LoginSessionRecord[];
+  } catch {
+    return [];
+  }
+}

@@ -7,7 +7,6 @@ import {
   UserRound,
   Settings,
   MessageCircle,
-  Globe,
   LogOut,
   Menu,
   X,
@@ -565,15 +564,6 @@ export function ApotekerPage({
         </nav>
 
         <div className="ws-sidebar-foot">
-          <a
-            href="#/"
-            className="ws-nav-item"
-            aria-label="Situs Publik"
-            title={sidebarCollapsed ? 'Situs Publik' : undefined}
-          >
-            <Globe size={18} aria-hidden="true" />
-            <span className="ws-nav-text">Situs Publik</span>
-          </a>
           <button
             type="button"
             className="ws-nav-item is-logout"
