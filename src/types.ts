@@ -210,3 +210,31 @@ export function parseWaktuList(aturan: AturanPakai): Array<'pagi' | 'siang' | 'm
   }
   return out;
 }
+
+export type LaporanStatus = 'baru' | 'dalam_penanganan' | 'selesai';
+
+export interface LaporanUser {
+  id: string;
+  nama_pengirim: string;
+  nama_instansi: string;
+  kontak: string;
+  topik: string;
+  pesan: string;
+  status: LaporanStatus;
+  created_at: string;
+  catatan_admin?: string;
+}
+
+export type MaintenanceStatus = 'belum_dilakukan' | 'sedang_diproses' | 'selesai';
+
+export interface MaintenanceItem {
+  id: string;
+  laporan_id?: string | null;
+  laporan_pengirim?: string;
+  judul: string;
+  deskripsi: string;
+  status: MaintenanceStatus;
+  solusi?: string;
+  created_at: string;
+  updated_at: string;
+}

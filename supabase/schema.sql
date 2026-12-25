@@ -489,3 +489,58 @@ insert into public.aturan_pakai (id, teks_id, teks_jv, teks_su, teks_mad, frekue
     true
   )
 on conflict (id) do nothing;
+
+-- 6. Tabel laporan (Laporan kendala, saran bahasa daerah, atau masukan dari apoteker/pengguna)
+create table if not exists public.laporan (
+  id text primary key,
+  nama_pengirim text not null,
+  nama_instansi text not null default '',
+  kontak text not null,
+  topik text not null,
+  pesan text not null,
+  status text not null default 'baru' check (status in ('baru', 'dalam_penanganan', 'selesai')),
+  catatan_admin text,
+  created_at timestamptz not null default now()
+);
+
+-- 7. Tabel maintenance (Penanganan masalah & pemeliharaan sistem oleh admin)
+create table if not exists public.maintenance (
+  id text primary key,
+  laporan_id text,
+  laporan_pengirim text,
+  judul text not null,
+  deskripsi text not null,
+  status text not null default 'belum_dilakukan' check (status in ('belum_dilakukan', 'sedang_diproses', 'selesai')),
+  solusi text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.laporan enable row level security;
+alter table public.maintenance enable row level security;
+
+drop policy if exists "Siapapun dapat mengirim laporan" on public.laporan;
+create policy "Siapapun dapat mengirim laporan"
+  on public.laporan for insert
+  with check (true);
+
+drop policy if exists "Semua dapat membaca laporan" on public.laporan;
+create policy "Semua dapat membaca laporan"
+  on public.laporan for select
+  using (true);
+
+drop policy if exists "Semua dapat memperbarui laporan" on public.laporan;
+create policy "Semua dapat memperbarui laporan"
+  on public.laporan for update
+  using (true);
+
+drop policy if exists "Semua dapat menghapus laporan" on public.laporan;
+create policy "Semua dapat menghapus laporan"
+  on public.laporan for delete
+  using (true);
+
+drop policy if exists "Akses penuh tabel pemeliharaan sistem" on public.maintenance;
+create policy "Akses penuh tabel pemeliharaan sistem"
+  on public.maintenance for all
+  using (true)
+  with check (true);

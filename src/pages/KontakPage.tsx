@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react';
-import { Mail, MessageCircle, Instagram, Clock, Send } from 'lucide-react';
-import type { NotifikasiKategori } from '../types';
+import { Mail, MessageCircle, Instagram, Clock, Send, CheckCircle2 } from 'lucide-react';
+import type { NotifikasiKategori, LaporanUser } from '../types';
+import { createLaporan } from '../lib/laporanService';
 
 interface KontakPageProps {
   defaultName?: string;
@@ -14,9 +15,6 @@ interface KontakPageProps {
   }) => void;
 }
 
-/**
- * Sesuaikan data kontak tim pengembang di bawah ini dengan nomor/akun resmi Anda.
- */
 const DEV_CONTACT = {
   teamName: 'Tim Pengembang SuaraEtiket',
   email: 'admin@suaraetiket.id',
@@ -41,8 +39,10 @@ export function KontakPage({
   const [errorMsg, setErrorMsg] = useState('');
   const [mailtoUrl, setMailtoUrl] = useState('');
   const [waUrl, setWaUrl] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [submittedReport, setSubmittedReport] = useState<LaporanUser | null>(null);
 
-  function handleSubmit(e: FormEvent) {
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setErrorMsg('');
     setMailtoUrl('');
@@ -57,33 +57,51 @@ export function KontakPage({
       return;
     }
 
-    const fullBody = [
-      `Nama: ${cleanName}`,
-      instansi.trim() ? `Apotek / Instansi: ${instansi.trim()}` : '',
-      `Kontak Balasan: ${cleanReply}`,
-      `Topik: ${topic}`,
-      '',
-      'Pesan:',
-      cleanMessage,
-    ]
-      .filter(Boolean)
-      .join('\n');
+    setSubmitting(true);
+    try {
+      const created = await createLaporan({
+        nama_pengirim: cleanName,
+        nama_instansi: instansi.trim(),
+        kontak: cleanReply,
+        topik: topic,
+        pesan: cleanMessage,
+      });
 
-    const subject = encodeURIComponent(`[SuaraEtiket] ${topic} — ${cleanName}`);
-    setMailtoUrl(`mailto:${DEV_CONTACT.email}?subject=${subject}&body=${encodeURIComponent(fullBody)}`);
+      setSubmittedReport(created);
 
-    if (DEV_CONTACT.whatsappNumber) {
-      setWaUrl(
-        `https://wa.me/${DEV_CONTACT.whatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(fullBody)}`
-      );
+      const fullBody = [
+        `ID Laporan: ${created.id}`,
+        `Nama: ${cleanName}`,
+        instansi.trim() ? `Apotek / Instansi: ${instansi.trim()}` : '',
+        `Kontak Balasan: ${cleanReply}`,
+        `Topik: ${topic}`,
+        '',
+        'Pesan:',
+        cleanMessage,
+      ]
+        .filter(Boolean)
+        .join('\n');
+
+      const subject = encodeURIComponent(`[SuaraEtiket ${created.id}] ${topic} — ${cleanName}`);
+      setMailtoUrl(`mailto:${DEV_CONTACT.email}?subject=${subject}&body=${encodeURIComponent(fullBody)}`);
+
+      if (DEV_CONTACT.whatsappNumber) {
+        setWaUrl(
+          `https://wa.me/${DEV_CONTACT.whatsappNumber.replace(/\D/g, '')}?text=${encodeURIComponent(fullBody)}`
+        );
+      }
+
+      onNotify?.({
+        kategori: 'sistem',
+        judul: 'Laporan Terkirim ke Admin',
+        pesan: `Laporan Anda telah berhasil dikirim ke Administrator Sistem (${created.id}).`,
+        tone: 'success',
+      });
+    } catch {
+      setErrorMsg('Gagal mengirim laporan ke sistem. Silakan coba kembali.');
+    } finally {
+      setSubmitting(false);
     }
-
-    onNotify?.({
-      kategori: 'sistem',
-      judul: 'Pesan siap dikirim',
-      pesan: 'Pilih aplikasi email atau WhatsApp untuk meneruskan pesan ke tim pengembang.',
-      tone: 'success',
-    });
   }
 
   return (
@@ -161,12 +179,27 @@ export function KontakPage({
       </section>
 
       <section className="card ws-card" aria-labelledby="kontak-dev-form-title">
-        <h2 id="kontak-dev-form-title">Kirim Pesan atau Laporan</h2>
+        <h2 id="kontak-dev-form-title">Kirim Pesan atau Laporan ke Admin</h2>
         <p className="muted-sm">
-          Pesan akan disiapkan untuk dikirim melalui aplikasi email atau WhatsApp perangkat Anda.
+          Laporan kendala, saran, atau pertanyaan Anda akan langsung terkirim ke portal Administrator Sistem untuk ditindaklanjuti.
         </p>
 
         <form className="stack-md" onSubmit={handleSubmit} noValidate>
+          {submittedReport && (
+            <div className="alert-ok" role="status" style={{ padding: '0.85rem 1rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, color: 'var(--ok-ink)' }}>
+                <CheckCircle2 size={18} />
+                <span>Laporan Berhasil Terkirim ke Admin!</span>
+              </div>
+              <p className="muted-xs" style={{ marginTop: '0.35rem', color: 'var(--ink)' }}>
+                ID Laporan: <strong>{submittedReport.id}</strong> · Topik: {submittedReport.topik}
+              </p>
+              <p className="muted-xs" style={{ marginTop: '0.2rem', color: 'var(--ink-muted)' }}>
+                Laporan Anda kini tercatat di antrean administrator dan dapat segera dijadwalkan perbaikan / maintenance.
+              </p>
+            </div>
+          )}
+
           <div className="form-pair">
             <div className="field">
               <label htmlFor="dev-name">Nama Pengirim</label>
@@ -217,13 +250,13 @@ export function KontakPage({
           </div>
 
           <div className="field">
-            <label htmlFor="dev-msg">Pesan</label>
+            <label htmlFor="dev-msg">Pesan / Rincian Kendala</label>
             <textarea
               id="dev-msg"
               rows={4}
               value={message}
               onChange={(e) => setMessage(e.target.value)}
-              placeholder="Ceritakan kendala atau saran Anda dengan singkat…"
+              placeholder="Ceritakan kendala atau saran Anda secara rinci…"
               required
             />
           </div>
@@ -234,13 +267,18 @@ export function KontakPage({
             </div>
           )}
 
-          {(mailtoUrl || waUrl) && (
-            <div className="alert-ok" role="status">
-              <p>Pesan siap dikirim ke {DEV_CONTACT.teamName}.</p>
-              <div className="save-actions" style={{ marginTop: '0.5rem' }}>
+          <div className="save-actions" style={{ alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <button type="submit" className="btn btn-primary" disabled={submitting}>
+              <Send size={15} aria-hidden="true" />
+              <span>{submitting ? 'Mengirim ke Admin…' : 'Kirim Laporan ke Admin'}</span>
+            </button>
+
+            {(mailtoUrl || waUrl) && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                <span className="muted-xs">Kirim tembusan:</span>
                 {mailtoUrl && (
-                  <a className="btn btn-primary btn-xs" href={mailtoUrl}>
-                    Buka Email
+                  <a className="btn btn-outline btn-xs" href={mailtoUrl}>
+                    Email
                   </a>
                 )}
                 {waUrl && (
@@ -250,17 +288,12 @@ export function KontakPage({
                     target="_blank"
                     rel="noreferrer"
                   >
-                    Buka WhatsApp
+                    WhatsApp
                   </a>
                 )}
               </div>
-            </div>
-          )}
-
-          <button type="submit" className="btn btn-primary">
-            <Send size={15} aria-hidden="true" />
-            <span>Siapkan Pesan</span>
-          </button>
+            )}
+          </div>
         </form>
       </section>
     </div>
