@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Html5Qrcode } from 'html5-qrcode';
 import { fetchEtiketByToken } from '../lib/supabase';
 import {
   createChainedAudioController,
@@ -17,6 +18,7 @@ import {
   type Obat,
 } from '../types';
 import { CloudIcon, MoonIcon, SunIcon, WaktuMakanBadge } from '../components/MedicalIcons';
+import { Camera, Upload, X } from 'lucide-react';
 
 interface PasienPageProps {
   token: string;
@@ -40,6 +42,10 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
   const [statusMsg, setStatusMsg] = useState('');
   const [shareMsg, setShareMsg] = useState('');
 
+  const [scanning, setScanning] = useState(false);
+  const [scanError, setScanError] = useState('');
+  const scannerRef = useRef<Html5Qrcode | null>(null);
+
   const audioCtrlRef = useRef(createChainedAudioController());
 
   useEffect(() => {
@@ -47,6 +53,9 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
     return () => {
       ctrl.stop();
       stopBrowserVoice();
+      if (scannerRef.current) {
+        scannerRef.current.stop().catch(() => {});
+      }
     };
   }, []);
 
@@ -106,7 +115,67 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
     }
   }
 
-  // TANPA autoplay: coba MP3 aturan pakai; jika gagal/tidak ada, otomatis pakai suara browser
+  async function startCameraScan() {
+    setScanError('');
+    setScanning(true);
+    try {
+      const scanner = new Html5Qrcode('qr-reader-container');
+      scannerRef.current = scanner;
+      await scanner.start(
+        { facingMode: 'environment' },
+        { fps: 10, qrbox: { width: 250, height: 250 } },
+        (decodedText) => {
+          scanner.stop().catch(() => {});
+          setScanning(false);
+          const match = decodedText.match(/\/e\/([a-fA-F0-9]+)/);
+          const scannedToken = match ? match[1] : decodedText.trim();
+          if (onSubmitToken) {
+            onSubmitToken(scannedToken);
+          } else {
+            window.location.hash = `#/e/${encodeURIComponent(scannedToken)}`;
+          }
+        },
+        () => {}
+      );
+    } catch {
+      setScanning(false);
+      setScanError(
+        'Gagal mengakses kamera perangkat. Pastikan izin kamera diaktifkan atau gunakan unggah foto stiker.'
+      );
+    }
+  }
+
+  async function stopCameraScan() {
+    if (scannerRef.current) {
+      try {
+        await scannerRef.current.stop();
+      } catch {
+        // ignore
+      }
+      scannerRef.current = null;
+    }
+    setScanning(false);
+  }
+
+  async function handleFileUploadScan(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setScanError('');
+    const scanner = new Html5Qrcode('qr-reader-container');
+    try {
+      const decodedText = await scanner.scanFile(file, true);
+      const match = decodedText.match(/\/e\/([a-fA-F0-9]+)/);
+      const scannedToken = match ? match[1] : decodedText.trim();
+      if (onSubmitToken) {
+        onSubmitToken(scannedToken);
+      } else {
+        window.location.hash = `#/e/${encodeURIComponent(scannedToken)}`;
+      }
+    } catch {
+      setScanError('QR code tidak terdeteksi pada gambar yang diunggah. Coba foto ulang dengan pencahayaan yang jelas.');
+    }
+  }
+
   function handlePlay() {
     if (!aturan || invalidToken) return;
     setStatusMsg('');
@@ -181,9 +250,44 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
             Pindai kode QR pada stiker obat Anda dengan kamera ponsel, atau masukkan kode token
             etiket yang tertera di bawah QR.
           </p>
-          <form className="stack-md" onSubmit={handleLookupSubmit}>
+
+          {scanning ? (
+            <div className="stack-md" style={{ marginTop: '0.75rem' }}>
+              <div id="qr-reader-container" style={{ width: '100%', borderRadius: '12px', overflow: 'hidden' }} />
+              <button type="button" className="btn btn-outline btn-block" onClick={stopCameraScan}>
+                <X size={16} />
+                <span>Tutup Kamera</span>
+              </button>
+            </div>
+          ) : (
+            <div className="patient-secondary-actions" style={{ marginTop: '0.75rem' }}>
+              <button type="button" className="btn btn-primary" onClick={startCameraScan}>
+                <Camera size={18} aria-hidden="true" />
+                <span>Scan QR Kamera</span>
+              </button>
+              <label className="btn btn-outline" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', gap: '0.5rem' }}>
+                <Upload size={18} aria-hidden="true" />
+                <span>Unggah Foto QR</span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  style={{ display: 'none' }}
+                  onChange={handleFileUploadScan}
+                />
+              </label>
+            </div>
+          )}
+
+          {scanError && (
+            <div className="alert-danger" role="alert" style={{ marginTop: '0.75rem' }}>
+              {scanError}
+            </div>
+          )}
+
+          <form className="stack-md" onSubmit={handleLookupSubmit} style={{ marginTop: '1rem' }}>
             <div className="field">
-              <label htmlFor="patient-token-input">Kode Token Etiket</label>
+              <label htmlFor="patient-token-input">Atau Masukkan Kode Token Etiket</label>
               <input
                 id="patient-token-input"
                 className="mono"
@@ -198,7 +302,7 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
               Buka Etiket
             </button>
           </form>
-          <a href="#/" className="btn btn-outline btn-block">
+          <a href="#/" className="btn btn-outline btn-block" style={{ marginTop: '0.5rem' }}>
             Kembali ke Beranda
           </a>
         </div>

@@ -39,6 +39,9 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [namaApoteker, setNamaApoteker] = useState('');
   const [namaInstansi, setNamaInstansi] = useState('');
+  const [nomorSipa, setNomorSipa] = useState('');
+  const [teleponInstansi, setTeleponInstansi] = useState('');
+  const [alamatInstansi, setAlamatInstansi] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -64,6 +67,9 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
     const cleanEmail = email.trim();
     const cleanApoteker = namaApoteker.trim();
     const cleanInstansi = namaInstansi.trim();
+    const cleanSipa = nomorSipa.trim();
+    const cleanTelp = teleponInstansi.trim();
+    const cleanAlamat = alamatInstansi.trim();
 
     if (mode === 'register') {
       if (!cleanApoteker) {
@@ -72,6 +78,18 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
       }
       if (!cleanInstansi) {
         setErrorMsg('Nama apotek atau instansi wajib diisi.');
+        return;
+      }
+      if (!cleanSipa) {
+        setErrorMsg('Nomor SIPA wajib diisi.');
+        return;
+      }
+      if (!cleanTelp) {
+        setErrorMsg('Nomor telepon apotek wajib diisi.');
+        return;
+      }
+      if (!cleanAlamat) {
+        setErrorMsg('Alamat apotek wajib diisi.');
         return;
       }
     }
@@ -92,7 +110,15 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
         await signInPharmacist(cleanEmail, password);
         onLoginSuccess();
       } else {
-        const result = await signUpPharmacist(cleanEmail, password, cleanApoteker, cleanInstansi);
+        const result = await signUpPharmacist(
+          cleanEmail,
+          password,
+          cleanApoteker,
+          cleanInstansi,
+          cleanSipa,
+          cleanTelp,
+          cleanAlamat
+        );
         if (result.needsEmailConfirmation) {
           setSuccessMsg(
             'Pendaftaran berhasil. Silakan cek kotak masuk atau folder spam email Anda untuk mengonfirmasi akun sebelum masuk.'
@@ -213,7 +239,7 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
             <p className="muted-sm">
               {mode === 'login'
                 ? 'Masuk memakai email terdaftar atau akun Google.'
-                : 'Lengkapi nama apoteker dan asal apotek atau instansi Anda.'}
+                : 'Lengkapi nama, nomor SIPA, dan data apotek instansi Anda.'}
             </p>
           </div>
 
@@ -236,7 +262,7 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
             </span>
           </button>
           <p className="google-hint muted-xs">
-            Baru pertama kali masuk lewat Google? Nama apotek/instansi akan diminta satu kali
+            Baru pertama kali masuk lewat Google? Data instansi, SIPA, telepon, dan alamat akan diminta satu kali
             sebelum masuk ke ruang kerja.
           </p>
 
@@ -248,7 +274,7 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
             {mode === 'register' && (
               <>
                 <div className="field">
-                  <label htmlFor="reg-nama">Nama Apoteker</label>
+                  <label htmlFor="reg-nama">Nama Apoteker *</label>
                   <input
                     id="reg-nama"
                     type="text"
@@ -262,14 +288,53 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
                 </div>
 
                 <div className="field">
-                  <label htmlFor="reg-instansi">Nama Apotek / Instansi</label>
+                  <label htmlFor="reg-sipa">Nomor SIPA *</label>
+                  <input
+                    id="reg-sipa"
+                    type="text"
+                    placeholder="Contoh: 19950101/SIPA_35.73/2026"
+                    value={nomorSipa}
+                    onChange={(e) => setNomorSipa(e.target.value)}
+                    disabled={loading || googleLoading || !isSupabaseConfigured}
+                    required
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="reg-instansi">Nama Apotek / Instansi *</label>
                   <input
                     id="reg-instansi"
                     type="text"
                     autoComplete="organization"
-                    placeholder="Contoh: Apotek Sehat Sentosa / Klinik Pratama"
+                    placeholder="Contoh: Apotek Sehat Sentosa"
                     value={namaInstansi}
                     onChange={(e) => setNamaInstansi(e.target.value)}
+                    disabled={loading || googleLoading || !isSupabaseConfigured}
+                    required
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="reg-telp">Nomor Telepon Apotek *</label>
+                  <input
+                    id="reg-telp"
+                    type="tel"
+                    placeholder="Contoh: (0341) 123456 / 08123456"
+                    value={teleponInstansi}
+                    onChange={(e) => setTeleponInstansi(e.target.value)}
+                    disabled={loading || googleLoading || !isSupabaseConfigured}
+                    required
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="reg-alamat">Alamat Apotek / Instansi *</label>
+                  <textarea
+                    id="reg-alamat"
+                    rows={2}
+                    placeholder="Jalan, kecamatan, kota/kabupaten"
+                    value={alamatInstansi}
+                    onChange={(e) => setAlamatInstansi(e.target.value)}
                     disabled={loading || googleLoading || !isSupabaseConfigured}
                     required
                   />
@@ -278,7 +343,7 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
             )}
 
             <div className="field">
-              <label htmlFor="login-email">Email</label>
+              <label htmlFor="login-email">Email *</label>
               <input
                 id="login-email"
                 type="email"
@@ -292,7 +357,7 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
             </div>
 
             <div className="field">
-              <label htmlFor="login-password">Kata Sandi</label>
+              <label htmlFor="login-password">Kata Sandi *</label>
               <input
                 id="login-password"
                 type="password"

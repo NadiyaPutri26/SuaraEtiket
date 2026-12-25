@@ -56,13 +56,28 @@ export function ProfilPage({
 
     const cleanApoteker = namaApoteker.trim();
     const cleanInstansi = namaInstansi.trim();
+    const cleanSipa = nomorSipa.trim();
+    const cleanTelp = teleponInstansi.trim();
+    const cleanAlamat = alamatInstansi.trim();
 
     if (!cleanApoteker) {
       setErrorMsg('Nama lengkap apoteker wajib diisi.');
       return;
     }
+    if (!cleanSipa) {
+      setErrorMsg('Nomor SIPA wajib diisi.');
+      return;
+    }
     if (!cleanInstansi) {
       setErrorMsg('Nama apotek atau instansi wajib diisi.');
+      return;
+    }
+    if (!cleanTelp) {
+      setErrorMsg('Nomor telepon apotek wajib diisi.');
+      return;
+    }
+    if (!cleanAlamat) {
+      setErrorMsg('Alamat apotek wajib diisi.');
       return;
     }
 
@@ -73,9 +88,9 @@ export function ProfilPage({
         email: userEmail,
         nama_apoteker: cleanApoteker,
         nama_instansi: cleanInstansi,
-        alamat_instansi: alamatInstansi.trim(),
-        telepon_instansi: teleponInstansi.trim(),
-        nomor_sipa: nomorSipa.trim(),
+        alamat_instansi: cleanAlamat,
+        telepon_instansi: cleanTelp,
+        nomor_sipa: cleanSipa,
       });
       onProfileSaved(saved);
       setSuccessMsg('Profil apoteker dan apotek berhasil disimpan.');
@@ -113,7 +128,7 @@ export function ProfilPage({
 
           <div className="stack-md">
             <div className="field">
-              <label htmlFor="prof-nama">Nama Lengkap Apoteker</label>
+              <label htmlFor="prof-nama">Nama Lengkap Apoteker *</label>
               <input
                 id="prof-nama"
                 type="text"
@@ -126,7 +141,7 @@ export function ProfilPage({
             </div>
 
             <div className="field">
-              <label htmlFor="prof-sipa">Nomor SIPA (Opsional)</label>
+              <label htmlFor="prof-sipa">Nomor SIPA *</label>
               <input
                 id="prof-sipa"
                 className="mono"
@@ -135,6 +150,7 @@ export function ProfilPage({
                 value={nomorSipa}
                 onChange={(e) => setNomorSipa(e.target.value)}
                 maxLength={80}
+                required
               />
             </div>
 
@@ -165,7 +181,7 @@ export function ProfilPage({
 
           <div className="stack-md">
             <div className="field">
-              <label htmlFor="prof-instansi">Nama Apotek / Instansi</label>
+              <label htmlFor="prof-instansi">Nama Apotek / Instansi *</label>
               <input
                 id="prof-instansi"
                 type="text"
@@ -178,7 +194,7 @@ export function ProfilPage({
             </div>
 
             <div className="field">
-              <label htmlFor="prof-telp">Nomor Telepon Apotek (Opsional)</label>
+              <label htmlFor="prof-telp">Nomor Telepon Apotek *</label>
               <input
                 id="prof-telp"
                 type="tel"
@@ -186,11 +202,12 @@ export function ProfilPage({
                 value={teleponInstansi}
                 onChange={(e) => setTeleponInstansi(e.target.value)}
                 maxLength={40}
+                required
               />
             </div>
 
             <div className="field">
-              <label htmlFor="prof-alamat">Alamat Apotek / Instansi (Opsional)</label>
+              <label htmlFor="prof-alamat">Alamat Apotek / Instansi *</label>
               <textarea
                 id="prof-alamat"
                 rows={3}
@@ -198,6 +215,7 @@ export function ProfilPage({
                 value={alamatInstansi}
                 onChange={(e) => setAlamatInstansi(e.target.value)}
                 maxLength={240}
+                required
               />
             </div>
           </div>

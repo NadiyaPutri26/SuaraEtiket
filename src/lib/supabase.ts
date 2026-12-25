@@ -99,7 +99,10 @@ export async function signUpPharmacist(
   email: string,
   password: string,
   namaApoteker: string,
-  namaInstansi: string
+  namaInstansi: string,
+  nomorSipa: string,
+  teleponInstansi: string,
+  alamatInstansi: string
 ): Promise<{ session: Session | null; needsEmailConfirmation: boolean }> {
   const client = requireClient();
   const { data, error } = await client.auth.signUp({
@@ -109,6 +112,9 @@ export async function signUpPharmacist(
       data: {
         nama_apoteker: namaApoteker.trim(),
         nama_instansi: namaInstansi.trim(),
+        nomor_sipa: nomorSipa.trim(),
+        telepon_instansi: teleponInstansi.trim(),
+        alamat_instansi: alamatInstansi.trim(),
       },
     },
   });
