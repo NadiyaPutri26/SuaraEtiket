@@ -118,31 +118,33 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
   async function startCameraScan() {
     setScanError('');
     setScanning(true);
-    try {
-      const scanner = new Html5Qrcode('qr-reader-container');
-      scannerRef.current = scanner;
-      await scanner.start(
-        { facingMode: 'environment' },
-        { fps: 10, qrbox: { width: 250, height: 250 } },
-        (decodedText) => {
-          scanner.stop().catch(() => {});
-          setScanning(false);
-          const match = decodedText.match(/\/e\/([a-fA-F0-9]+)/);
-          const scannedToken = match ? match[1] : decodedText.trim();
-          if (onSubmitToken) {
-            onSubmitToken(scannedToken);
-          } else {
-            window.location.hash = `#/e/${encodeURIComponent(scannedToken)}`;
-          }
-        },
-        () => {}
-      );
-    } catch {
-      setScanning(false);
-      setScanError(
-        'Gagal mengakses kamera perangkat. Pastikan izin kamera diaktifkan atau gunakan unggah foto stiker.'
-      );
-    }
+    setTimeout(async () => {
+      try {
+        const scanner = new Html5Qrcode('qr-reader-container');
+        scannerRef.current = scanner;
+        await scanner.start(
+          { facingMode: 'environment' },
+          { fps: 10, qrbox: { width: 250, height: 250 } },
+          (decodedText) => {
+            scanner.stop().catch(() => {});
+            setScanning(false);
+            const match = decodedText.match(/\/e\/([a-fA-F0-9]+)/);
+            const scannedToken = match ? match[1] : decodedText.trim();
+            if (onSubmitToken) {
+              onSubmitToken(scannedToken);
+            } else {
+              window.location.hash = `#/e/${encodeURIComponent(scannedToken)}`;
+            }
+          },
+          () => {}
+        );
+      } catch {
+        setScanning(false);
+        setScanError(
+          'Gagal mengakses kamera perangkat (sering terjadi di laptop jika izin browser belum diizinkan atau perangkat tidak memiliki webcam). Silakan gunakan tombol "Unggah Foto QR" untuk mengunggah gambar/screenshot kode QR Anda.'
+        );
+      }
+    }, 150);
   }
 
   async function stopCameraScan() {
