@@ -1,0 +1,8 @@
+{
+  "name": "SuaraEtiket",
+  "description": "Sistem Etiket Obat Audio Bahasa Daerah, Ikon Visual Besar & QR Terverifikasi Apoteker berbasis HTML, CSS, dan vanilla JavaScript murni.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

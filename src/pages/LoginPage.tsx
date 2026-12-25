@@ -1,0 +1,307 @@
+import { useState, type FormEvent } from 'react';
+import {
+  isSupabaseConfigured,
+  resendConfirmationEmail,
+  signInPharmacist,
+  signInWithGoogleOAuth,
+  signUpPharmacist,
+} from '../lib/supabase';
+
+interface LoginPageProps {
+  initialMode?: 'login' | 'register';
+  onLoginSuccess: () => void;
+}
+
+function GoogleIcon() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true">
+      <path
+        fill="#4285F4"
+        d="M23.5 12.27c0-.82-.07-1.64-.22-2.43H12v4.61h6.45a5.5 5.5 0 0 1-2.39 3.62v3h3.87c2.27-2.09 3.57-5.17 3.57-8.8Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.07 7.93-2.92l-3.87-3c-1.07.72-2.44 1.15-4.06 1.15-3.12 0-5.77-2.11-6.72-4.95H1.28v3.1A12 12 0 0 0 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.28 14.28a7.22 7.22 0 0 1 0-4.56v-3.1h-4A12 12 0 0 0 0 12c0 1.93.46 3.76 1.28 5.38l4-3.1Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.77c1.76 0 3.34.61 4.58 1.8l3.43-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.62l4 3.1c.95-2.84 3.6-4.95 6.72-4.95Z"
+      />
+    </svg>
+  );
+}
+
+export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPageProps) {
+  const [mode, setMode] = useState<'login' | 'register'>(initialMode);
+  const [namaApoteker, setNamaApoteker] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
+  const [showResend, setShowResend] = useState(false);
+  const [resendLoading, setResendLoading] = useState(false);
+
+  function switchMode(nextMode: 'login' | 'register') {
+    setMode(nextMode);
+    setErrorMsg('');
+    setSuccessMsg('');
+    setShowResend(false);
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    setErrorMsg('');
+    setSuccessMsg('');
+    setShowResend(false);
+
+    const cleanEmail = email.trim();
+    if (!cleanEmail || !password) {
+      setErrorMsg('Email dan kata sandi wajib diisi.');
+      return;
+    }
+
+    if (mode === 'register' && password.length < 6) {
+      setErrorMsg('Kata sandi minimal 6 karakter.');
+      return;
+    }
+
+    setLoading(true);
+    try {
+      if (mode === 'login') {
+        await signInPharmacist(cleanEmail, password);
+        onLoginSuccess();
+      } else {
+        const result = await signUpPharmacist(cleanEmail, password, namaApoteker);
+        if (result.needsEmailConfirmation) {
+          setSuccessMsg(
+            'Pendaftaran berhasil. Silakan cek email Anda (termasuk folder spam) untuk konfirmasi akun sebelum masuk.'
+          );
+          setMode('login');
+          setShowResend(true);
+          setPassword('');
+        } else {
+          onLoginSuccess();
+        }
+      }
+    } catch (err) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : mode === 'login'
+            ? 'Gagal masuk. Periksa kembali email dan kata sandi.'
+            : 'Gagal mendaftarkan akun baru.';
+      setErrorMsg(msg);
+      if (msg.toLowerCase().includes('belum dikonfirmasi')) {
+        setShowResend(true);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleResendConfirmation() {
+    const cleanEmail = email.trim();
+    if (!cleanEmail) {
+      setErrorMsg('Masukkan email Anda terlebih dahulu.');
+      return;
+    }
+    setResendLoading(true);
+    setErrorMsg('');
+    setSuccessMsg('');
+    try {
+      await resendConfirmationEmail(cleanEmail);
+      setSuccessMsg(
+        `Tautan konfirmasi baru telah dikirim ke ${cleanEmail}. Periksa kotak masuk atau folder spam.`
+      );
+      setShowResend(false);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal mengirim ulang email konfirmasi.'
+      );
+    } finally {
+      setResendLoading(false);
+    }
+  }
+
+  async function handleGoogleLogin() {
+    setErrorMsg('');
+    setSuccessMsg('');
+    setShowResend(false);
+    setGoogleLoading(true);
+    try {
+      await signInWithGoogleOAuth();
+    } catch (err) {
+      setGoogleLoading(false);
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Gagal menghubungkan akun Google melalui Supabase.'
+      );
+    }
+  }
+
+  return (
+    <main className="login-page" id="konten-utama">
+      <div className="container login-grid">
+        <section className="login-intro" aria-labelledby="login-heading">
+          <a href="#/" className="back-home-link">
+            <span aria-hidden="true">←</span> Kembali ke Beranda
+          </a>
+
+          <h1 id="login-heading">
+            Workspace Apoteker <span className="accent-orange">SuaraEtiket</span>
+          </h1>
+          <p className="lead-text">
+            Kelola katalog obat 3 bahasa, verifikasi audio Jawa, Sunda, dan Madura, lalu cetak
+            stiker QR 50×30 mm langsung dari database Supabase.
+          </p>
+
+          <p className="muted-sm">
+            Pasien yang sudah memiliki stiker QR dapat membuka{' '}
+            <a className="text-link" href="#/e">
+              halaman pencarian kode etiket
+            </a>{' '}
+            tanpa perlu masuk akun.
+          </p>
+        </section>
+
+        <section className="card login-card" aria-labelledby="form-login-title">
+          <div className="auth-tabs" role="tablist" aria-label="Mode akses apoteker">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'login'}
+              className={`auth-tab ${mode === 'login' ? 'is-active' : ''}`}
+              onClick={() => switchMode('login')}
+            >
+              Masuk
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={mode === 'register'}
+              className={`auth-tab ${mode === 'register' ? 'is-active' : ''}`}
+              onClick={() => switchMode('register')}
+            >
+              Daftar Akun
+            </button>
+          </div>
+
+          <div className="auth-head">
+            <h2 id="form-login-title">
+              {mode === 'login' ? 'Masuk ke Akun Anda' : 'Buat Akun Apoteker'}
+            </h2>
+            <p className="muted-sm">
+              {mode === 'login'
+                ? 'Masuk memakai email terdaftar atau akun Google Anda.'
+                : 'Daftar memakai email aktif atau langsung dengan akun Google.'}
+            </p>
+          </div>
+
+          {!isSupabaseConfigured && (
+            <div className="alert-danger" role="alert">
+              Koneksi Supabase belum terpasang. Atur <code>VITE_SUPABASE_URL</code> dan{' '}
+              <code>VITE_SUPABASE_ANON_KEY</code> terlebih dahulu sebelum menjalankan aplikasi.
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="btn btn-outline btn-block btn-google"
+            onClick={handleGoogleLogin}
+            disabled={loading || googleLoading || !isSupabaseConfigured}
+          >
+            <GoogleIcon />
+            <span>
+              {googleLoading ? 'Mengalihkan ke Google…' : 'Lanjutkan dengan Google'}
+            </span>
+          </button>
+
+          <div className="divider-line" aria-hidden="true">
+            <span>atau gunakan email</span>
+          </div>
+
+          <form onSubmit={handleSubmit} className="stack-md" noValidate>
+            {mode === 'register' && (
+              <div className="field">
+                <label htmlFor="reg-nama">Nama Apoteker / Faskes</label>
+                <input
+                  id="reg-nama"
+                  type="text"
+                  autoComplete="name"
+                  placeholder="Contoh: apt. Ratna Dewi"
+                  value={namaApoteker}
+                  onChange={(e) => setNamaApoteker(e.target.value)}
+                  disabled={loading || googleLoading || !isSupabaseConfigured}
+                />
+              </div>
+            )}
+
+            <div className="field">
+              <label htmlFor="login-email">Email</label>
+              <input
+                id="login-email"
+                type="email"
+                autoComplete="email"
+                placeholder="apoteker@klinik.id"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                disabled={loading || googleLoading || !isSupabaseConfigured}
+                required
+              />
+            </div>
+
+            <div className="field">
+              <label htmlFor="login-password">Kata Sandi</label>
+              <input
+                id="login-password"
+                type="password"
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+                placeholder={mode === 'login' ? 'Masukkan kata sandi' : 'Minimal 6 karakter'}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                disabled={loading || googleLoading || !isSupabaseConfigured}
+                required
+              />
+            </div>
+
+            {errorMsg && (
+              <div className="alert-danger" role="alert">
+                {errorMsg}
+              </div>
+            )}
+
+            {successMsg && (
+              <div className="alert-ok" role="status">
+                {successMsg}
+              </div>
+            )}
+
+            {showResend && mode === 'login' && (
+              <button
+                type="button"
+                className="btn btn-outline btn-block"
+                onClick={handleResendConfirmation}
+                disabled={resendLoading || loading || googleLoading || !isSupabaseConfigured}
+              >
+                {resendLoading ? 'Mengirim ulang…' : 'Kirim Ulang Email Konfirmasi'}
+              </button>
+            )}
+
+            <button
+              type="submit"
+              className="btn btn-primary btn-block"
+              disabled={loading || googleLoading || !isSupabaseConfigured}
+            >
+              {loading ? 'Memproses…' : mode === 'login' ? 'Masuk' : 'Daftar'}
+            </button>
+          </form>
+        </section>
+      </div>
+    </main>
+  );
+}

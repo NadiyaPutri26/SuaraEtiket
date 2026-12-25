@@ -1,0 +1,338 @@
+-- SuaraEtiket — Skema Produksi PostgreSQL Supabase + Auth Profile + Storage Audio + RLS
+-- Jalankan di Supabase Dashboard -> SQL Editor -> New Query -> Run
+-- Aman dijalankan ulang (idempoten). TIDAK menyimpan nama/NIK/data pribadi pasien di tabel publik maupun QR.
+
+create extension if not exists pgcrypto;
+
+-- 1. Tabel profiles (otomatis terisi saat apoteker daftar via Email maupun Google OAuth)
+create table if not exists public.profiles (
+  id uuid primary key references auth.users(id) on delete cascade,
+  nama_apoteker text not null default '',
+  email text not null default '',
+  peran text not null default 'apoteker' check (peran in ('apoteker', 'admin')),
+  updated_at timestamptz not null default now(),
+  created_at timestamptz not null default now()
+);
+
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.profiles (id, nama_apoteker, email, peran)
+  values (
+    new.id,
+    coalesce(
+      new.raw_user_meta_data ->> 'nama_apoteker',
+      new.raw_user_meta_data ->> 'full_name',
+      new.raw_user_meta_data ->> 'name',
+      split_part(coalesce(new.email, ''), '@', 1)
+    ),
+    coalesce(new.email, ''),
+    'apoteker'
+  )
+  on conflict (id) do update
+    set email = excluded.email,
+        nama_apoteker = case
+          when public.profiles.nama_apoteker = '' then excluded.nama_apoteker
+          else public.profiles.nama_apoteker
+        end,
+        updated_at = now();
+  return new;
+end;
+$$;
+
+drop trigger if exists on_auth_user_created on auth.users;
+create trigger on_auth_user_created
+  after insert on auth.users
+  for each row execute function public.handle_new_user();
+
+-- 2. Tabel faskes
+create table if not exists public.faskes (
+  id text primary key,
+  nama text not null,
+  kode_faskes text not null unique,
+  created_at timestamptz not null default now()
+);
+
+-- 3. Tabel obat (CRUD lengkap dengan soft-delete lewat kolom aktif)
+create table if not exists public.obat (
+  id text primary key,
+  nama text not null,
+  dosis text not null,
+  bentuk text not null,
+  aktif boolean not null default true,
+  audio_jv_url text,
+  audio_su_url text,
+  audio_mad_url text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.obat add column if not exists audio_jv_url text;
+alter table public.obat add column if not exists audio_su_url text;
+alter table public.obat add column if not exists audio_mad_url text;
+alter table public.obat add column if not exists updated_at timestamptz not null default now();
+
+-- 4. Tabel aturan_pakai (1x/2x/3x sehari × sebelum/sesudah/saat makan + catatan opsional)
+create table if not exists public.aturan_pakai (
+  id text primary key,
+  teks_id text not null,
+  teks_jv text not null,
+  teks_su text not null,
+  teks_mad text not null,
+  frekuensi text not null,
+  waktu_makan text not null check (waktu_makan in ('sebelum', 'sesudah', 'saat')),
+  catatan text not null default '',
+  aktif boolean not null default true,
+  audio_jv_url text,
+  audio_su_url text,
+  audio_mad_url text,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+alter table public.aturan_pakai add column if not exists catatan text not null default '';
+alter table public.aturan_pakai add column if not exists aktif boolean not null default true;
+alter table public.aturan_pakai add column if not exists audio_jv_url text;
+alter table public.aturan_pakai add column if not exists audio_su_url text;
+alter table public.aturan_pakai add column if not exists audio_mad_url text;
+alter table public.aturan_pakai add column if not exists updated_at timestamptz not null default now();
+
+-- 5. Tabel etiket (hanya token acak tanpa PII pasien)
+create table if not exists public.etiket (
+  token text primary key default encode(gen_random_bytes(16), 'hex'),
+  faskes_id text not null references public.faskes(id),
+  obat_id text not null references public.obat(id),
+  aturan_id text not null references public.aturan_pakai(id),
+  bahasa text not null check (bahasa in ('jv', 'su', 'mad')),
+  verified_by_pharmacist boolean not null check (verified_by_pharmacist = true),
+  verified_at timestamptz not null default now(),
+  dibuat_oleh uuid not null default auth.uid(),
+  aktif boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_etiket_dibuat_oleh on public.etiket(dibuat_oleh, created_at desc);
+create index if not exists idx_etiket_aktif on public.etiket(aktif) where aktif = true;
+
+-- Aktifkan Row Level Security (RLS)
+alter table public.profiles enable row level security;
+alter table public.faskes enable row level security;
+alter table public.obat enable row level security;
+alter table public.aturan_pakai enable row level security;
+alter table public.etiket enable row level security;
+
+-- Kebijakan profiles: hanya pemilik akun yang dapat membaca/memperbarui profil sendiri
+drop policy if exists "Apoteker baca profil sendiri" on public.profiles;
+create policy "Apoteker baca profil sendiri"
+  on public.profiles for select
+  to authenticated
+  using (id = auth.uid());
+
+drop policy if exists "Apoteker update profil sendiri" on public.profiles;
+create policy "Apoteker update profil sendiri"
+  on public.profiles for update
+  to authenticated
+  using (id = auth.uid())
+  with check (id = auth.uid());
+
+-- Kebijakan faskes
+drop policy if exists "Publik baca faskes" on public.faskes;
+create policy "Publik baca faskes"
+  on public.faskes for select
+  to anon, authenticated
+  using (true);
+
+-- Kebijakan obat: publik baca yang aktif; apoteker login baca semua & CRUD
+drop policy if exists "Publik baca obat aktif" on public.obat;
+create policy "Publik baca obat aktif"
+  on public.obat for select
+  to anon
+  using (aktif = true);
+
+drop policy if exists "Apoteker baca semua obat" on public.obat;
+create policy "Apoteker baca semua obat"
+  on public.obat for select
+  to authenticated
+  using (true);
+
+drop policy if exists "Apoteker tambah obat" on public.obat;
+create policy "Apoteker tambah obat"
+  on public.obat for insert
+  to authenticated
+  with check (true);
+
+drop policy if exists "Apoteker update obat" on public.obat;
+create policy "Apoteker update obat"
+  on public.obat for update
+  to authenticated
+  using (true)
+  with check (true);
+
+drop policy if exists "Apoteker hapus obat" on public.obat;
+create policy "Apoteker hapus obat"
+  on public.obat for delete
+  to authenticated
+  using (true);
+
+-- Kebijakan aturan_pakai: publik baca yang aktif; apoteker login baca semua & CRUD
+drop policy if exists "Publik baca aturan_pakai" on public.aturan_pakai;
+create policy "Publik baca aturan_pakai"
+  on public.aturan_pakai for select
+  to anon
+  using (aktif = true);
+
+drop policy if exists "Apoteker baca semua aturan_pakai" on public.aturan_pakai;
+create policy "Apoteker baca semua aturan_pakai"
+  on public.aturan_pakai for select
+  to authenticated
+  using (true);
+
+drop policy if exists "Apoteker tambah aturan_pakai" on public.aturan_pakai;
+create policy "Apoteker tambah aturan_pakai"
+  on public.aturan_pakai for insert
+  to authenticated
+  with check (true);
+
+drop policy if exists "Apoteker update aturan_pakai" on public.aturan_pakai;
+create policy "Apoteker update aturan_pakai"
+  on public.aturan_pakai for update
+  to authenticated
+  using (true)
+  with check (true);
+
+drop policy if exists "Apoteker hapus aturan_pakai" on public.aturan_pakai;
+create policy "Apoteker hapus aturan_pakai"
+  on public.aturan_pakai for delete
+  to authenticated
+  using (true);
+
+-- Kebijakan tabel etiket
+drop policy if exists "Publik baca etiket aktif terverifikasi" on public.etiket;
+create policy "Publik baca etiket aktif terverifikasi"
+  on public.etiket for select
+  to anon, authenticated
+  using (aktif = true and verified_by_pharmacist = true);
+
+drop policy if exists "Apoteker baca etiket sendiri" on public.etiket;
+create policy "Apoteker baca etiket sendiri"
+  on public.etiket for select
+  to authenticated
+  using (dibuat_oleh = auth.uid());
+
+drop policy if exists "Apoteker buat etiket terverifikasi" on public.etiket;
+create policy "Apoteker buat etiket terverifikasi"
+  on public.etiket for insert
+  to authenticated
+  with check (
+    dibuat_oleh = auth.uid()
+    and verified_by_pharmacist = true
+    and aktif = true
+  );
+
+drop policy if exists "Apoteker update etiket sendiri" on public.etiket;
+create policy "Apoteker update etiket sendiri"
+  on public.etiket for update
+  to authenticated
+  using (dibuat_oleh = auth.uid())
+  with check (
+    dibuat_oleh = auth.uid()
+    and verified_by_pharmacist = true
+  );
+
+-- Bucket publik Supabase Storage untuk file MP3 (manual maupun otomatis)
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('audio', 'audio', true, 5242880, array['audio/mpeg', 'audio/mp3'])
+on conflict (id) do update
+  set public = true,
+      file_size_limit = 5242880,
+      allowed_mime_types = array['audio/mpeg', 'audio/mp3'];
+
+drop policy if exists "Publik baca audio MP3" on storage.objects;
+create policy "Publik baca audio MP3"
+  on storage.objects for select
+  to anon, authenticated
+  using (bucket_id = 'audio');
+
+drop policy if exists "Apoteker unggah audio MP3" on storage.objects;
+create policy "Apoteker unggah audio MP3"
+  on storage.objects for insert
+  to authenticated
+  with check (
+    bucket_id = 'audio'
+    and (storage.foldername(name))[1] in ('jv', 'su', 'mad')
+  );
+
+drop policy if exists "Apoteker perbarui audio MP3" on storage.objects;
+create policy "Apoteker perbarui audio MP3"
+  on storage.objects for update
+  to authenticated
+  using (
+    bucket_id = 'audio'
+    and (storage.foldername(name))[1] in ('jv', 'su', 'mad')
+  )
+  with check (
+    bucket_id = 'audio'
+    and (storage.foldername(name))[1] in ('jv', 'su', 'mad')
+  );
+
+-- Seed Awal (hanya diisi jika tabel masih kosong)
+insert into public.faskes (id, nama, kode_faskes) values
+  ('FSK-01', 'Fasilitas Kesehatan SuaraEtiket', 'PKM-SE-01')
+on conflict (id) do nothing;
+
+insert into public.obat (id, nama, dosis, bentuk, aktif) values
+  ('01', 'Parasetamol', '500 mg', 'Tablet', true),
+  ('02', 'Amoksisilin', '500 mg', 'Kapsul', true),
+  ('03', 'Antasida', '200 mg', 'Tablet kunyah', true)
+on conflict (id) do nothing;
+
+insert into public.aturan_pakai (id, teks_id, teks_jv, teks_su, teks_mad, frekuensi, waktu_makan, catatan, aktif) values
+  (
+    'A1',
+    'Diminum 3 kali sehari 1 tablet (pagi, siang, malam) sesudah makan.',
+    'Dipun unjuk kaping tiga sedinten setunggal tablet (enjang, siyang, ndalu) sak sampunipun dhahar.',
+    'Diinum tilu kali sadinten hiji tablet (enjing, siang, wengi) saatos tuang.',
+    'E enom tello kale saare settong tablet (laggu, seyang, malem) mare ngakan.',
+    '3x1',
+    'sesudah',
+    '',
+    true
+  ),
+  (
+    'A2',
+    'Diminum 2 kali sehari 1 kapsul (pagi dan malam) sesudah makan. Wajib dihabiskan.',
+    'Dipun unjuk kaping kalih sedinten setunggal kapsul (enjang kaliyan ndalu) sak sampunipun dhahar. Kedah dipun telasaken.',
+    'Diinum dua kali sadinten hiji kapsul (enjing sareng wengi) saatos tuang. Kedah diseepkeun.',
+    'E enom dhuwa kale saare settong kapsul (laggu ban malem) mare ngakan. Kodhu epaabissagi.',
+    '2x1',
+    'sesudah',
+    'Wajib dihabiskan.',
+    true
+  ),
+  (
+    'A3',
+    'Diminum 3 kali sehari 1 tablet (pagi, siang, malam) sebelum makan.',
+    'Dipun unjuk kaping tiga sedinten setunggal tablet (enjang, siyang, ndalu) saderengipun dhahar.',
+    'Diinum tilu kali sadinten hiji tablet (enjing, siang, wengi) sateuacan tuang.',
+    'E enom tello kale saare settong tablet (laggu, seyang, malem) sabelunna ngakan.',
+    '3x1',
+    'sebelum',
+    '',
+    true
+  ),
+  (
+    'A4',
+    'Diminum 1 kali sehari 1 tablet pada malam hari sesudah makan.',
+    'Dipun unjuk kaping setunggal sedinten setunggal tablet wanci ndalu sak sampunipun dhahar.',
+    'Diinum sakali sadinten hiji tablet waktos wengi saatos tuang.',
+    'E enom settong kale saare settong tablet e bakto malem mare ngakan.',
+    '1x1',
+    'sesudah',
+    '',
+    true
+  )
+on conflict (id) do nothing;

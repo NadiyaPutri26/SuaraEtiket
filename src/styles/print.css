@@ -1,0 +1,105 @@
+/* SuaraEtiket — CSS Cetak Thermal 50×30 mm (Hanya QR, nama obat, aturan pakai tebal) */
+
+@page {
+  size: 50mm 30mm;
+  margin: 0;
+}
+
+@media print {
+  html,
+  body {
+    width: 50mm !important;
+    height: 30mm !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    overflow: hidden !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .no-print,
+  .offline-banner,
+  .app-footer,
+  .skip-link {
+    display: none !important;
+  }
+
+  .app-shell,
+  .workspace,
+  .container,
+  .page-pad,
+  .apoteker-grid,
+  .print-panel,
+  .print-target,
+  .sticker-preview-wrap {
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    max-width: none !important;
+    width: 50mm !important;
+    height: 30mm !important;
+    display: block !important;
+  }
+
+  .thermal-sticker {
+    width: 50mm !important;
+    height: 30mm !important;
+    margin: 0 !important;
+    padding: 1.8mm 2mm !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    display: flex !important;
+    flex-direction: row !important;
+    align-items: center !important;
+    gap: 2mm !important;
+    overflow: hidden !important;
+    page-break-inside: avoid !important;
+    break-inside: avoid !important;
+  }
+
+  .thermal-qr {
+    width: 24.5mm !important;
+    height: 24.5mm !important;
+    flex-shrink: 0 !important;
+  }
+
+  .thermal-qr-img {
+    width: 24.5mm !important;
+    height: 24.5mm !important;
+    display: block !important;
+    image-rendering: pixelated !important;
+  }
+
+  .thermal-text {
+    display: flex !important;
+    flex-direction: column !important;
+    justify-content: center !important;
+    gap: 1.1mm !important;
+    min-width: 0 !important;
+  }
+
+  .thermal-drug {
+    font-size: 8.5pt !important;
+    line-height: 1.1 !important;
+    font-weight: 800 !important;
+    color: #000000 !important;
+  }
+
+  .thermal-rule {
+    font-size: 7.8pt !important;
+    line-height: 1.12 !important;
+    font-weight: 800 !important;
+    color: #000000 !important;
+  }
+
+  .thermal-meta {
+    display: none !important;
+  }
+}
