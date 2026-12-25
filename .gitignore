@@ -5,7 +5,6 @@ coverage/
 .DS_Store
 *.log
 
-# Environment & kunci rahasia / API key
 .env*
 !.env.example
 *.pem
@@ -20,9 +19,7 @@ credentials*.json
 service-account*.json
 google-credentials*.json
 
-# Folder internal AI Studio & lampiran chat
 .aistudio/
 public/assets/aistudio/
 
-# File sumber WAV mentah (12 MP3 final tetap ikut di public/audio/)
 audio_src/
