@@ -201,64 +201,90 @@ export default async function handler(req: Req, res: Res): Promise<void> {
     return;
   }
 
-  try {
-    const audioAi = new GoogleGenAI({
-      apiKey: geminiKey,
-      apiVersion: 'v1beta',
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
+  const TTS_MODELS = ['gemini-3.8-flash-lite-tts', 'gemini-3.8-flash-tts'] as const;
 
-    const langInfo = LANGUAGE_META[bahasa];
-    const interaction = await audioAi.interactions.create({
-      model: 'gemini-3.8-flash-lite-tts',
-      input: [
-        {
-          type: 'text',
-          text,
-          annotations: [
-            {
-              type: 'speech_metadata',
-              style: `Baca dengan pelafalan ${langInfo.name} (${langInfo.register}) yang sangat jelas, hangat, tenang, sedikit pelan, seperti apoteker yang menjelaskan aturan minum obat kepada pasien.`,
-            },
-          ],
+  const audioAi = new GoogleGenAI({
+    apiKey: geminiKey,
+    apiVersion: 'v1beta',
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+
+  const langInfo = LANGUAGE_META[bahasa];
+  let lastErr: unknown = null;
+
+  for (const model of TTS_MODELS) {
+    try {
+      const interaction = await audioAi.interactions.create({
+        model,
+        input: [
+          {
+            type: 'text',
+            text,
+            annotations: [
+              {
+                type: 'speech_metadata',
+                style: `Baca dengan pelafalan ${langInfo.name} (${langInfo.register}) yang sangat jelas, hangat, tenang, sedikit pelan, seperti apoteker yang menjelaskan aturan minum obat kepada pasien.`,
+              },
+            ],
+          },
+        ],
+        response_format: { type: 'audio' },
+        generation_config: {
+          speech_config: [{ voice: 'Kore' }],
         },
-      ],
-      response_format: { type: 'audio' },
-      generation_config: {
-        speech_config: [{ voice: 'Kore' }],
-      },
-      store: false,
-    });
+        store: false,
+      });
 
-    const audioOut = interaction.output_audio;
-    if (!audioOut?.data) {
-      sendJson(res, 502, { error: `Server suara tidak mengembalikan audio untuk ${langInfo.name}.` });
-      return;
-    }
+      const audioOut = interaction.output_audio;
+      if (!audioOut?.data) {
+        lastErr = new Error(`Server suara tidak mengembalikan audio untuk ${langInfo.name}.`);
+        continue;
+      }
 
-    const wavBuffer = Buffer.from(audioOut.data, 'base64');
-    const { mp3, sampleRate } = encodeWavToMp3(wavBuffer, 64);
+      const wavBuffer = Buffer.from(audioOut.data, 'base64');
+      const { mp3, sampleRate } = encodeWavToMp3(wavBuffer, 64);
 
-    sendJson(res, 200, {
-      bahasa,
-      mimeType: 'audio/mpeg',
-      base64: mp3.toString('base64'),
-      sizeBytes: mp3.length,
-      sampleRate,
-    });
-  } catch (err) {
-    const raw = err instanceof Error ? err.message : String(err ?? 'Terjadi gangguan pada layanan suara.');
-    const lower = raw.toLowerCase();
-    if (lower.includes('resource_exhausted') || lower.includes('429')) {
-      sendJson(res, 429, {
-        error: 'Kuota harian pembuatan suara sedang habis. Anda tetap bisa mengunggah file .mp3 sendiri atau coba lagi setelah kuota direset.',
+      sendJson(res, 200, {
+        bahasa,
+        model,
+        mimeType: 'audio/mpeg',
+        base64: mp3.toString('base64'),
+        sizeBytes: mp3.length,
+        sampleRate,
       });
       return;
+    } catch (err) {
+      lastErr = err;
+      const raw = err instanceof Error ? err.message : String(err ?? '');
+      const lower = raw.toLowerCase();
+      const shouldRetryFallback =
+        lower.includes('resource_exhausted') ||
+        lower.includes('429') ||
+        lower.includes('503') ||
+        lower.includes('overloaded');
+      if (!shouldRetryFallback) {
+        break;
+      }
     }
-    if (lower.includes('api_key_invalid') || lower.includes('permission_denied') || lower.includes('403')) {
-      sendJson(res, 502, { error: 'Kunci GEMINI_API_KEY tidak valid atau izin ditolak. Periksa Environment Variables.' });
-      return;
-    }
-    sendJson(res, 500, { error: raw.length > 220 ? `${raw.slice(0, 220)}…` : raw });
   }
+
+  const raw =
+    lastErr instanceof Error ? lastErr.message : String(lastErr ?? 'Terjadi gangguan pada layanan suara.');
+  const lower = raw.toLowerCase();
+  if (lower.includes('resource_exhausted') || lower.includes('429')) {
+    sendJson(res, 429, {
+      code: 'QUOTA_EXCEEDED',
+      fallbackBrowserVoice: true,
+      error:
+        'Kuota harian pembuatan file MP3 otomatis sedang habis. Anda dapat langsung memakai Suara Browser (gratis) atau mengunggah file .mp3 sendiri.',
+    });
+    return;
+  }
+  if (lower.includes('api_key_invalid') || lower.includes('permission_denied') || lower.includes('403')) {
+    sendJson(res, 502, {
+      error: 'Kunci GEMINI_API_KEY tidak valid atau izin ditolak. Periksa Environment Variables.',
+    });
+    return;
+  }
+  sendJson(res, 500, { error: raw.length > 220 ? `${raw.slice(0, 220)}…` : raw });
 }

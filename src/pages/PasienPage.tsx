@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { fetchEtiketByToken } from '../lib/supabase';
-import { createChainedAudioController, type AudioPlayState } from '../lib/audioPlayer';
+import {
+  createChainedAudioController,
+  isBrowserVoiceSupported,
+  speakWithBrowserVoice,
+  stopBrowserVoice,
+  type AudioPlayState,
+} from '../lib/audioPlayer';
 import {
   BAHASA_LABEL,
   getAturanText,
@@ -38,11 +44,15 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
 
   useEffect(() => {
     const ctrl = audioCtrlRef.current;
-    return () => ctrl.stop();
+    return () => {
+      ctrl.stop();
+      stopBrowserVoice();
+    };
   }, []);
 
   useEffect(() => {
     audioCtrlRef.current.stop();
+    stopBrowserVoice();
     setPlayState('idle');
     setStatusMsg('');
     setInvalidToken(false);
@@ -96,12 +106,14 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
     }
   }
 
-  // TANPA autoplay: hanya memutar audio aturan pakai saat tombol "Putar" ditekan
+  // TANPA autoplay: coba MP3 aturan pakai; jika gagal/tidak ada, otomatis pakai suara browser
   function handlePlay() {
     if (!aturan || invalidToken) return;
     setStatusMsg('');
+    stopBrowserVoice();
 
     const aturanSrc = getItemAudioUrl(aturan, bahasa);
+    const regionalText = getAturanText(aturan, bahasa);
     setPlayState('aturan');
     setStatusMsg(`Memutar aturan pakai (${BAHASA_LABEL[bahasa]})…`);
 
@@ -111,6 +123,27 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
         setStatusMsg('Selesai diputar. Tekan Ulangi bila ingin mendengarkan kembali.');
       },
       onError: () => {
+        if (isBrowserVoiceSupported() && regionalText) {
+          speakWithBrowserVoice(regionalText, bahasa, {
+            onStart: ({ usedFallbackLocale }) => {
+              setPlayState('aturan');
+              setStatusMsg(
+                usedFallbackLocale
+                  ? 'Memutar dengan suara perangkat (memakai logat Indonesia terdekat)…'
+                  : 'Memutar dengan suara perangkat…'
+              );
+            },
+            onEnd: () => {
+              setPlayState('done');
+              setStatusMsg('Selesai dibacakan oleh suara perangkat.');
+            },
+            onError: () => {
+              setPlayState('error');
+              setStatusMsg(FALLBACK_AUDIO_MSG);
+            },
+          });
+          return;
+        }
         setPlayState('error');
         setStatusMsg(FALLBACK_AUDIO_MSG);
       },
@@ -119,6 +152,7 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
 
   function handleStop() {
     audioCtrlRef.current.stop();
+    stopBrowserVoice();
     setPlayState('idle');
     setStatusMsg('Pemutaran dihentikan.');
   }

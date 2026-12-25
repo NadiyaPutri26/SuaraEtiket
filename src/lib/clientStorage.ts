@@ -148,3 +148,21 @@ export function clearNonEssentialUiStorage(): void {
     // Abaikan
   }
 }
+
+const LS_SIDEBAR_COLLAPSED = 'suaraetiket_ui_sidebar_collapsed';
+
+export function readSidebarCollapsed(): boolean {
+  try {
+    return localStorage.getItem(LS_SIDEBAR_COLLAPSED) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function writeSidebarCollapsed(collapsed: boolean): void {
+  try {
+    localStorage.setItem(LS_SIDEBAR_COLLAPSED, collapsed ? '1' : '0');
+  } catch {
+    // Abaikan
+  }
+}

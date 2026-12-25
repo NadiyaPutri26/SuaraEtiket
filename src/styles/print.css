@@ -27,13 +27,19 @@
   }
 
   .app-shell,
+  .ws-shell,
+  .ws-main,
+  .ws-content,
   .workspace,
   .container,
   .page-pad,
   .apoteker-grid,
   .print-panel,
+  .qr-modal-backdrop,
+  .qr-modal-card,
   .print-target,
   .sticker-preview-wrap {
+    position: static !important;
     margin: 0 !important;
     padding: 0 !important;
     border: none !important;

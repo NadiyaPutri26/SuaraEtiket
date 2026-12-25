@@ -53,6 +53,7 @@ function parseHashRoute(rawHash: string): ParsedRoute {
     return { view: 'login', mode };
   }
 
+  if (path === '/beranda') return { view: 'workspace', section: 'beranda' };
   if (path === '/apoteker') return { view: 'workspace', section: 'etiket' };
   if (path === '/katalog' || path === '/katalog/obat') {
     return { view: 'workspace', section: 'obat' };
@@ -73,6 +74,8 @@ function parseHashRoute(rawHash: string): ParsedRoute {
 
 function sectionToHash(section: WorkspaceView): string {
   switch (section) {
+    case 'beranda':
+      return '#/beranda';
     case 'obat':
       return '#/katalog/obat';
     case 'aturan':
@@ -333,7 +336,7 @@ function AppContent({
         <LoginPage
           key={route.mode}
           initialMode={route.mode}
-          onLoginSuccess={() => navigateHash('#/apoteker')}
+          onLoginSuccess={() => navigateHash('#/beranda')}
         />
       ) : (
         <LandingPage
@@ -342,7 +345,7 @@ function AppContent({
           onGoToAuth={(mode = 'login') =>
             navigateHash(mode === 'register' ? '#/login?mode=register' : '#/login')
           }
-          onGoToDashboard={() => navigateHash('#/apoteker')}
+          onGoToDashboard={() => navigateHash('#/beranda')}
         />
       )}
 

@@ -143,3 +143,96 @@ export function createChainedAudioController(): ChainedAudioController {
 
   return { stop, playSingle, playSequence };
 }
+
+/**
+ * Fallback suara perangkat/browser (Web Speech API, gratis tanpa kuota).
+ * Dipakai hanya saat file MP3 belum tersedia atau kuota pembuatan MP3 otomatis habis.
+ */
+export function isBrowserVoiceSupported(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    'speechSynthesis' in window &&
+    typeof window.SpeechSynthesisUtterance === 'function'
+  );
+}
+
+export function stopBrowserVoice(): void {
+  if (!isBrowserVoiceSupported()) return;
+  try {
+    window.speechSynthesis.cancel();
+  } catch {
+    // Abaikan error pembatalan browser
+  }
+}
+
+export interface BrowserVoiceCallbacks {
+  onStart?: (info: { voiceName: string; usedFallbackLocale: boolean }) => void;
+  onEnd?: () => void;
+  onError?: (message: string) => void;
+}
+
+export function speakWithBrowserVoice(
+  text: string,
+  bahasa: 'id' | 'jv' | 'su' | 'mad',
+  callbacks?: BrowserVoiceCallbacks
+): boolean {
+  if (!isBrowserVoiceSupported()) {
+    callbacks?.onError?.('Browser perangkat ini belum mendukung pembacaan suara otomatis.');
+    return false;
+  }
+
+  const clean = text.trim();
+  if (!clean) {
+    callbacks?.onError?.('Naskah aturan pakai masih kosong.');
+    return false;
+  }
+
+  stopBrowserVoice();
+
+  const utterance = new SpeechSynthesisUtterance(clean);
+  const preferredLang =
+    bahasa === 'jv' ? 'jv-ID' : bahasa === 'su' ? 'su-ID' : 'id-ID';
+  const voices = window.speechSynthesis.getVoices();
+
+  const exactMatch = voices.find((v) =>
+    v.lang.toLowerCase().startsWith(preferredLang.slice(0, 2))
+  );
+  const idMatch = voices.find((v) => v.lang.toLowerCase().startsWith('id'));
+
+  let usedFallbackLocale = false;
+  if (exactMatch) {
+    utterance.voice = exactMatch;
+    utterance.lang = exactMatch.lang;
+  } else if (idMatch) {
+    utterance.voice = idMatch;
+    utterance.lang = idMatch.lang;
+    usedFallbackLocale = bahasa !== 'id';
+  } else {
+    utterance.lang = 'id-ID';
+    usedFallbackLocale = bahasa !== 'id';
+  }
+
+  utterance.rate = 0.9;
+  utterance.pitch = 1;
+
+  utterance.onstart = () => {
+    callbacks?.onStart?.({
+      voiceName: utterance.voice?.name || 'Suara Perangkat',
+      usedFallbackLocale,
+    });
+  };
+  utterance.onend = () => {
+    callbacks?.onEnd?.();
+  };
+  utterance.onerror = () => {
+    callbacks?.onError?.('Gagal memutar suara browser pada perangkat ini.');
+  };
+
+  try {
+    window.speechSynthesis.speak(utterance);
+    return true;
+  } catch {
+    callbacks?.onError?.('Gagal memulai pemutaran suara browser.');
+    return false;
+  }
+}

@@ -99,6 +99,15 @@ catalogRoutes.post('/generate-audio', requirePharmacist, async (req: Request, re
     res.json(result);
   } catch (err) {
     const mapped = mapGeminiError(err);
+    if (mapped.status === 429) {
+      res.status(429).json({
+        code: 'QUOTA_EXCEEDED',
+        fallbackBrowserVoice: true,
+        error:
+          'Kuota harian pembuatan file MP3 otomatis sedang habis. Anda dapat langsung memakai Suara Browser (gratis) atau mengunggah file .mp3 sendiri.',
+      });
+      return;
+    }
     res.status(mapped.status).json({ error: mapped.message });
   }
 });

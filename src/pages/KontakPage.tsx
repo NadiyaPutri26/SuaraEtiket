@@ -19,10 +19,10 @@ interface KontakPageProps {
  */
 const DEV_CONTACT = {
   teamName: 'Tim Pengembang SuaraEtiket',
-  email: 'kontak@suaraetiket.id',
-  whatsappLabel: 'Belum diisi',
+  email: 'admin@suaraetiket.id',
+  whatsappLabel: '62123456789',
   whatsappNumber: '62123456789', 
-  instagramLabel: '@suaraetiket (sesuaikan akun resmi)',
+  instagramLabel: '@suaraetiket',
   instagramUrl: 'https://instagram.com/suaraetiket', 
   hours: 'Senin–Jumat, 08.00–16.00 WIB',
 };

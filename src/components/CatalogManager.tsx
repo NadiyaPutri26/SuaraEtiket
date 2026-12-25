@@ -1,6 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Sparkles, Upload, RefreshCw, Plus, Search } from 'lucide-react';
-import { generateCatalogAudioMp3, translateCatalogText } from '../lib/catalogApi';
+import { Sparkles, Upload, RefreshCw, Plus, Search, Volume2, Square } from 'lucide-react';
+import {
+  CatalogApiError,
+  generateCatalogAudioMp3,
+  translateCatalogText,
+} from '../lib/catalogApi';
+import {
+  isBrowserVoiceSupported,
+  speakWithBrowserVoice,
+  stopBrowserVoice,
+} from '../lib/audioPlayer';
 import {
   readCatalogFilter,
   readObatDraft,
@@ -126,8 +135,11 @@ export function CatalogManager({
   const [langMap, setLangMap] = useState<Record<BahasaKode, LangAudioState>>(createEmptyLangMap);
   const [translating, setTranslating] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [speakingLang, setSpeakingLang] = useState<BahasaKode | null>(null);
+  const [quotaFallbackNotice, setQuotaFallbackNotice] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const browserVoiceReady = useMemo(() => isBrowserVoiceSupported(), []);
 
   const suggestedObatId = useMemo(() => getNextObatId(obatList), [obatList]);
   const suggestedAturanId = useMemo(() => getNextAturanId(aturanList), [aturanList]);
@@ -160,6 +172,7 @@ export function CatalogManager({
 
   useEffect(() => {
     return () => {
+      stopBrowserVoice();
       for (const b of BAHASA_AKTIF) {
         const url = langMap[b.kode].uploadedPreviewUrl;
         if (url) URL.revokeObjectURL(url);
@@ -337,14 +350,39 @@ export function CatalogManager({
     });
   }
 
-  async function generateSingleAudio(kode: BahasaKode, textOverride?: string): Promise<boolean> {
+  function handleToggleBrowserVoice(kode: BahasaKode) {
+    if (speakingLang === kode) {
+      stopBrowserVoice();
+      setSpeakingLang(null);
+      return;
+    }
+    const text = (langMap[kode].text || (kode === 'id' ? aturanTeksId : '')).trim();
+    if (!text) {
+      setLangMap((prev) => ({
+        ...prev,
+        [kode]: { ...prev[kode], error: `Isi naskah ${BAHASA_LABEL[kode]} terlebih dahulu.` },
+      }));
+      return;
+    }
+    setLangMap((prev) => ({ ...prev, [kode]: { ...prev[kode], error: '' } }));
+    setSpeakingLang(kode);
+    speakWithBrowserVoice(text, kode, {
+      onEnd: () => setSpeakingLang(null),
+      onError: (msg) => {
+        setSpeakingLang(null);
+        setLangMap((prev) => ({ ...prev, [kode]: { ...prev[kode], error: msg } }));
+      },
+    });
+  }
+
+  async function generateSingleAudio(kode: BahasaKode, textOverride?: string): Promise<'ok' | 'quota' | 'error'> {
     const targetText = (textOverride ?? langMap[kode].text).trim();
     if (!targetText) {
       setLangMap((prev) => ({
         ...prev,
         [kode]: { ...prev[kode], error: `Isi naskah ${BAHASA_LABEL[kode]} terlebih dahulu.` },
       }));
-      return false;
+      return 'error';
     }
 
     setLangMap((prev) => ({
@@ -354,6 +392,7 @@ export function CatalogManager({
 
     try {
       const audio = await generateCatalogAudioMp3(kode, targetText);
+      setQuotaFallbackNotice(false);
       setLangMap((prev) => ({
         ...prev,
         [kode]: {
@@ -368,24 +407,33 @@ export function CatalogManager({
           error: '',
         },
       }));
-      return true;
+      return 'ok';
     } catch (err) {
+      const isQuota = err instanceof CatalogApiError && err.fallbackBrowserVoice;
       const msg = err instanceof Error ? err.message : `Gagal membuat audio ${BAHASA_LABEL[kode]}.`;
+      if (isQuota) {
+        setQuotaFallbackNotice(true);
+      }
       setLangMap((prev) => ({
         ...prev,
         [kode]: {
           ...prev[kode],
           loading: false,
-          error: msg,
+          error: isQuota
+            ? 'Kuota MP3 otomatis habis — tekan Suara Browser di bawah atau unggah .mp3.'
+            : msg,
         },
       }));
-      return false;
+      return isQuota ? 'quota' : 'error';
     }
   }
 
   async function handleAutoTranslateAndGenerate() {
     setErrorMsg('');
     setStatusMsg('');
+    setQuotaFallbackNotice(false);
+    stopBrowserVoice();
+    setSpeakingLang(null);
 
     if (!aturanId.trim()) {
       setErrorMsg('Isi kode aturan pakai terlebih dahulu (contoh: A5).');
@@ -420,14 +468,20 @@ export function CatalogManager({
       };
 
       let okCount = 0;
+      let hitQuota = false;
       for (const b of BAHASA_AKTIF) {
         setStatusMsg(`Membuat audio ${b.label}…`);
-        const ok = await generateSingleAudio(b.kode, texts[b.kode]);
-        if (ok) okCount += 1;
+        const result = await generateSingleAudio(b.kode, texts[b.kode]);
+        if (result === 'ok') {
+          okCount += 1;
+        } else if (result === 'quota') {
+          hitQuota = true;
+          break;
+        }
       }
 
       if (okCount === BAHASA_AKTIF.length) {
-        const msg = 'Keempat naskah dan audio selesai dibuat. Silakan putar untuk memeriksa.';
+        const msg = 'Keempat naskah dan audio MP3 selesai dibuat. Silakan putar untuk memeriksa.';
         setStatusMsg(msg);
         onNotify({
           kategori: 'aturan',
@@ -435,15 +489,27 @@ export function CatalogManager({
           pesan: `Naskah dan audio 4 bahasa untuk kode ${aturanId} berhasil dibuat.`,
           tone: 'success',
         });
+      } else if (hitQuota) {
+        setStatusMsg('');
+        setQuotaFallbackNotice(true);
+        const msg =
+          'Terjemahan 4 bahasa selesai, tetapi kuota harian pembuatan MP3 sedang penuh. Anda tetap bisa mendengarkan dengan Suara Browser (gratis), menyimpan aturan pakai, atau mengunggah file .mp3 sendiri.';
+        setErrorMsg(msg);
+        onNotify({
+          kategori: 'aturan',
+          judul: 'Beralih ke Suara Browser',
+          pesan: 'Kuota MP3 otomatis habis. Gunakan tombol Suara Browser atau unggah .mp3.',
+          tone: 'info',
+        });
       } else if (okCount > 0) {
         setStatusMsg('');
         setErrorMsg(
-          `Terjemahan selesai, namun hanya ${okCount} dari 4 audio yang berhasil dibuat. Anda dapat mengulangi atau mengunggah file .mp3 pada bahasa yang gagal.`
+          `Terjemahan selesai, namun hanya ${okCount} dari 4 audio MP3 yang berhasil dibuat. Anda dapat mengulangi, memakai Suara Browser, atau mengunggah file .mp3.`
         );
       } else {
         setStatusMsg('');
         setErrorMsg(
-          'Terjemahan selesai, tetapi pembuatan audio otomatis sedang tidak tersedia. Anda dapat mengunggah file .mp3 langsung pada setiap kolom bahasa.'
+          'Terjemahan selesai, tetapi pembuatan MP3 otomatis belum tersedia. Gunakan Suara Browser atau unggah file .mp3 pada tiap bahasa.'
         );
       }
     } catch (err) {
@@ -859,6 +925,14 @@ export function CatalogManager({
                 </span>
               </div>
 
+              {quotaFallbackNotice && (
+                <div className="alert-warn" role="status">
+                  Mode cadangan aktif: aturan pakai tetap bisa disimpan tanpa file MP3 baru. Di
+                  halaman verifikasi QR dan halaman pasien, sistem otomatis menggunakan{' '}
+                  <strong>Suara Browser</strong> saat file MP3 belum tersedia.
+                </div>
+              )}
+
               {statusMsg && (
                 <div className="alert-status" role="status" aria-live="polite">
                   {statusMsg}
@@ -875,7 +949,8 @@ export function CatalogManager({
               <div className="catalog-section-subhead">
                 <h3>Naskah &amp; Audio Aturan Pakai (4 Bahasa)</h3>
                 <p className="muted-sm">
-                  Periksa teks terjemahan dan dengarkan pratinjau audio sebelum menyimpan.
+                  Periksa teks terjemahan dan dengarkan pratinjau MP3 atau Suara Browser sebelum
+                  menyimpan.
                 </p>
               </div>
 
@@ -933,7 +1008,9 @@ export function CatalogManager({
                         />
                       ) : (
                         <div className="catalog-audio-empty muted-xs">
-                          {s.loading ? 'Sedang menyiapkan audio…' : 'Belum ada file audio .mp3'}
+                          {s.loading
+                            ? 'Sedang menyiapkan audio…'
+                            : 'Belum ada MP3 — gunakan Suara Browser atau unggah .mp3'}
                         </div>
                       )}
 
@@ -956,9 +1033,30 @@ export function CatalogManager({
                               ? 'Membuat…'
                               : s.base64
                                 ? 'Buat Ulang'
-                                : 'Buat Audio'}
+                                : 'Buat MP3'}
                           </span>
                         </button>
+
+                        {browserVoiceReady && (
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-xs"
+                            onClick={() => handleToggleBrowserVoice(b.kode)}
+                            disabled={translating || s.loading || saving || !s.text.trim()}
+                          >
+                            {speakingLang === b.kode ? (
+                              <>
+                                <Square size={12} aria-hidden="true" />
+                                <span>Berhenti</span>
+                              </>
+                            ) : (
+                              <>
+                                <Volume2 size={13} aria-hidden="true" />
+                                <span>Suara Browser</span>
+                              </>
+                            )}
+                          </button>
+                        )}
 
                         <label className="file-upload-btn">
                           <Upload size={13} aria-hidden="true" />

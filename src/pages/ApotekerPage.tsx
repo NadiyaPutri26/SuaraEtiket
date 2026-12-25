@@ -1,19 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  LayoutDashboard,
   QrCode,
   Pill,
   FileAudio,
   UserRound,
   Settings,
   MessageCircle,
-  Home,
+  Globe,
   LogOut,
   Menu,
   X,
+  PanelLeftClose,
+  PanelLeftOpen,
   Play,
   Square,
   Printer,
   RefreshCw,
+  Volume2,
 } from 'lucide-react';
 import {
   createVerifiedEtiket,
@@ -23,7 +27,11 @@ import {
 import {
   checkAudioAvailable,
   createChainedAudioController,
+  isBrowserVoiceSupported,
+  speakWithBrowserVoice,
+  stopBrowserVoice,
 } from '../lib/audioPlayer';
+import { readSidebarCollapsed, writeSidebarCollapsed } from '../lib/clientStorage';
 import {
   BAHASA_AKTIF,
   BAHASA_LABEL,
@@ -45,11 +53,19 @@ import { CloudIcon, MoonIcon, SunIcon, WaktuMakanBadge } from '../components/Med
 import { LabelSticker } from '../components/LabelSticker';
 import { CatalogManager } from '../components/CatalogManager';
 import { NotificationCenter } from '../components/NotificationCenter';
+import { BerandaPage } from './BerandaPage';
 import { ProfilPage } from './ProfilPage';
 import { PengaturanPage } from './PengaturanPage';
 import { KontakPage } from './KontakPage';
 
-export type WorkspaceView = 'etiket' | 'obat' | 'aturan' | 'profil' | 'pengaturan' | 'kontak';
+export type WorkspaceView =
+  | 'beranda'
+  | 'etiket'
+  | 'obat'
+  | 'aturan'
+  | 'profil'
+  | 'pengaturan'
+  | 'kontak';
 
 interface ApotekerPageProps {
   activeView: WorkspaceView;
@@ -81,6 +97,10 @@ interface ApotekerPageProps {
 }
 
 const VIEW_META: Record<WorkspaceView, { title: string; subtitle: string }> = {
+  beranda: {
+    title: 'Beranda',
+    subtitle: 'Ringkasan QR yang sudah dibuat, grafik kemajuan data, dan daftar monitoring.',
+  },
   etiket: {
     title: 'Verifikasi & Cetak Etiket QR',
     subtitle: 'Pilih obat, aturan pakai, dan bahasa, dengarkan audio aturan pakai, lalu cetak stiker 50×30 mm.',
@@ -156,6 +176,7 @@ export function ApotekerPage({
   );
 
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => readSidebarCollapsed());
   const [obatId, setObatId] = useState<string>(activeObatList[0]?.id ?? '');
   const [aturanId, setAturanId] = useState<string>(activeAturanList[0]?.id ?? '');
   const [bahasa, setBahasa] = useState<BahasaKode>(settings.defaultBahasa);
@@ -163,6 +184,9 @@ export function ApotekerPage({
   // Gate verifikasi apoteker: hanya audio aturan pakai yang wajib diputar sebelum QR dibuat
   const [aturanAudioPlayed, setAturanAudioPlayed] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  const [playingSource, setPlayingSource] = useState<'mp3' | 'browser' | null>(null);
+  const [playedViaBrowser, setPlayedViaBrowser] = useState(false);
+  const [browserVoiceNote, setBrowserVoiceNote] = useState('');
   const [audioError, setAudioError] = useState('');
   const [aturanClipStatus, setAturanClipStatus] = useState<'checking' | 'ready' | 'missing'>(
     'checking'
@@ -207,19 +231,34 @@ export function ApotekerPage({
 
   const stopAudio = useCallback(() => {
     audioCtrlRef.current.stop();
+    stopBrowserVoice();
     setIsPlaying(false);
+    setPlayingSource(null);
   }, []);
 
   function resetVerificationGate() {
     stopAudio();
     setAturanAudioPlayed(false);
+    setPlayedViaBrowser(false);
+    setBrowserVoiceNote('');
     setVerifiedChecked(false);
     setAudioError('');
   }
 
+  function handleToggleSidebarCollapse() {
+    setSidebarCollapsed((prev) => {
+      const next = !prev;
+      writeSidebarCollapsed(next);
+      return next;
+    });
+  }
+
   useEffect(() => {
     const ctrl = audioCtrlRef.current;
-    return () => ctrl.stop();
+    return () => {
+      ctrl.stop();
+      stopBrowserVoice();
+    };
   }, []);
 
   useEffect(() => {
@@ -260,23 +299,70 @@ export function ApotekerPage({
     onNavigateView(view);
   }
 
+  function handlePlayBrowserVoice() {
+    if (!selectedAturan) return;
+    stopAudio();
+    setAudioError('');
+    setBrowserVoiceNote('');
+    const text = getAturanText(selectedAturan, bahasa);
+    const started = speakWithBrowserVoice(text, bahasa, {
+      onStart: ({ usedFallbackLocale }) => {
+        setIsPlaying(true);
+        setPlayingSource('browser');
+        setBrowserVoiceNote(
+          usedFallbackLocale
+            ? 'Memutar dengan suara perangkat (bahasa Indonesia).'
+            : 'Memutar dengan suara perangkat.'
+        );
+      },
+      onEnd: () => {
+        setIsPlaying(false);
+        setPlayingSource(null);
+        setAturanAudioPlayed(true);
+        setPlayedViaBrowser(true);
+      },
+      onError: (msg) => {
+        setIsPlaying(false);
+        setPlayingSource(null);
+        setBrowserVoiceNote('');
+        setAudioError(msg);
+      },
+    });
+    if (!started) {
+      setIsPlaying(false);
+      setPlayingSource(null);
+    }
+  }
+
   function handlePlayAturanAudio() {
     if (!selectedAturan) return;
+    stopBrowserVoice();
     setAudioError('');
+    setBrowserVoiceNote('');
     const src = getItemAudioUrl(selectedAturan, bahasa);
     setIsPlaying(true);
+    setPlayingSource('mp3');
 
     audioCtrlRef.current.playSingle(src, {
       onEnd: () => {
         setIsPlaying(false);
+        setPlayingSource(null);
         setAturanAudioPlayed(true);
+        setPlayedViaBrowser(false);
       },
       onError: () => {
         setIsPlaying(false);
+        setPlayingSource(null);
         setAturanClipStatus('missing');
-        setAudioError(
-          `Audio aturan pakai ${BAHASA_LABEL[bahasa]} (${selectedAturan.id}) belum tersedia. Buka menu Aturan Pakai untuk membuat atau mengunggah file .mp3.`
-        );
+        if (isBrowserVoiceSupported()) {
+          setAudioError(
+            `File MP3 ${BAHASA_LABEL[bahasa]} (${selectedAturan.id}) belum tersedia. Anda bisa memakai tombol Suara Browser di atas atau membuat/mengunggah MP3 di menu Aturan Pakai.`
+          );
+        } else {
+          setAudioError(
+            `Audio aturan pakai ${BAHASA_LABEL[bahasa]} (${selectedAturan.id}) belum tersedia. Buka menu Aturan Pakai untuk membuat atau mengunggah file .mp3.`
+          );
+        }
       },
     });
   }
@@ -372,8 +458,10 @@ export function ApotekerPage({
     { id: 'kontak', label: 'Kontak Tim', icon: MessageCircle },
   ];
 
+  const browserVoiceReady = isBrowserVoiceSupported();
+
   return (
-    <div className="ws-shell">
+    <div className={`ws-shell ${sidebarCollapsed ? 'is-collapsed' : ''}`}>
       {drawerOpen && (
         <div
           className="ws-drawer-backdrop no-print"
@@ -387,10 +475,24 @@ export function ApotekerPage({
         aria-label="Navigasi ruang kerja apoteker"
       >
         <div className="ws-sidebar-head">
-          <a href="#/" className="brand-link" onClick={() => setDrawerOpen(false)}>
+          <button
+            type="button"
+            className="brand-link ws-brand-btn"
+            onClick={() => handleNavigate('beranda')}
+            title="Beranda"
+          >
             <BrandDot />
             <span className="brand-wordmark">SuaraEtiket</span>
-          </a>
+          </button>
+          <button
+            type="button"
+            className="ws-collapse-btn"
+            aria-label={sidebarCollapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+            title={sidebarCollapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}
+            onClick={handleToggleSidebarCollapse}
+          >
+            {sidebarCollapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
           <button
             type="button"
             className="ws-drawer-close"
@@ -400,6 +502,20 @@ export function ApotekerPage({
             <X size={20} />
           </button>
         </div>
+
+        <nav className="ws-nav-group" aria-label="Ringkasan">
+          <button
+            type="button"
+            className={`ws-nav-item ${activeView === 'beranda' ? 'is-active' : ''}`}
+            aria-current={activeView === 'beranda' ? 'page' : undefined}
+            aria-label="Beranda"
+            title={sidebarCollapsed ? 'Beranda' : undefined}
+            onClick={() => handleNavigate('beranda')}
+          >
+            <LayoutDashboard size={18} aria-hidden="true" />
+            <span className="ws-nav-text">Beranda</span>
+          </button>
+        </nav>
 
         <nav className="ws-nav-group" aria-label="Menu utama">
           <span className="ws-nav-label">Layanan</span>
@@ -412,6 +528,8 @@ export function ApotekerPage({
                 type="button"
                 className={`ws-nav-item ${active ? 'is-active' : ''}`}
                 aria-current={active ? 'page' : undefined}
+                aria-label={item.label}
+                title={sidebarCollapsed ? item.label : undefined}
                 onClick={() => handleNavigate(item.id)}
               >
                 <Icon size={18} aria-hidden="true" />
@@ -435,6 +553,8 @@ export function ApotekerPage({
                 type="button"
                 className={`ws-nav-item ${active ? 'is-active' : ''}`}
                 aria-current={active ? 'page' : undefined}
+                aria-label={item.label}
+                title={sidebarCollapsed ? item.label : undefined}
                 onClick={() => handleNavigate(item.id)}
               >
                 <Icon size={18} aria-hidden="true" />
@@ -445,11 +565,22 @@ export function ApotekerPage({
         </nav>
 
         <div className="ws-sidebar-foot">
-          <a href="#/" className="ws-nav-item">
-            <Home size={18} aria-hidden="true" />
-            <span className="ws-nav-text">Beranda</span>
+          <a
+            href="#/"
+            className="ws-nav-item"
+            aria-label="Situs Publik"
+            title={sidebarCollapsed ? 'Situs Publik' : undefined}
+          >
+            <Globe size={18} aria-hidden="true" />
+            <span className="ws-nav-text">Situs Publik</span>
           </a>
-          <button type="button" className="ws-nav-item is-logout" onClick={onSignOut}>
+          <button
+            type="button"
+            className="ws-nav-item is-logout"
+            aria-label="Keluar"
+            title={sidebarCollapsed ? 'Keluar' : undefined}
+            onClick={onSignOut}
+          >
             <LogOut size={18} aria-hidden="true" />
             <span className="ws-nav-text">Keluar</span>
           </button>
@@ -498,7 +629,20 @@ export function ApotekerPage({
             <p className="muted-sm">{meta.subtitle}</p>
           </div>
 
-          {activeView === 'obat' || activeView === 'aturan' ? (
+          {activeView === 'beranda' ? (
+            <BerandaPage
+              etikets={etikets}
+              etiketsLoading={listLoading}
+              etiketsError={listError}
+              obatList={obatList}
+              aturanList={aturanList}
+              notifications={notifications}
+              showTicketCodeOnSticker={settings.showTicketCodeOnSticker}
+              onRefreshEtikets={refreshEtikets}
+              onToggleEtiketAktif={handleToggleAktif}
+              onNavigateView={handleNavigate}
+            />
+          ) : activeView === 'obat' || activeView === 'aturan' ? (
             <CatalogManager
               mode={activeView}
               onSwitchMode={(nextMode) => handleNavigate(nextMode)}
@@ -696,12 +840,16 @@ export function ApotekerPage({
                             }`}
                           >
                             {aturanAudioPlayed
-                              ? 'Sudah didengarkan'
+                              ? playedViaBrowser
+                                ? 'Sudah didengarkan (suara perangkat)'
+                                : 'Sudah didengarkan'
                               : aturanClipStatus === 'checking'
                                 ? 'Memeriksa ketersediaan audio…'
                                 : aturanClipStatus === 'ready'
-                                  ? 'Audio siap diputar'
-                                  : 'Audio belum tersedia untuk bahasa ini'}
+                                  ? 'Audio MP3 siap diputar'
+                                  : browserVoiceReady
+                                    ? 'MP3 belum tersedia — suara perangkat siap dipakai'
+                                    : 'Audio belum tersedia untuk bahasa ini'}
                           </span>
                         </div>
 
@@ -709,10 +857,14 @@ export function ApotekerPage({
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
-                            onClick={isPlaying ? stopAudio : handlePlayAturanAudio}
+                            onClick={
+                              isPlaying && playingSource === 'mp3'
+                                ? stopAudio
+                                : handlePlayAturanAudio
+                            }
                             aria-live="polite"
                           >
-                            {isPlaying ? (
+                            {isPlaying && playingSource === 'mp3' ? (
                               <>
                                 <Square size={14} aria-hidden="true" />
                                 <span>Berhenti</span>
@@ -721,14 +873,46 @@ export function ApotekerPage({
                               <>
                                 <Play size={14} aria-hidden="true" />
                                 <span>
-                                  {aturanAudioPlayed ? 'Putar Ulang' : 'Putar Audio Aturan'}
+                                  {aturanAudioPlayed && !playedViaBrowser
+                                    ? 'Putar Ulang MP3'
+                                    : 'Putar Audio Aturan'}
                                 </span>
                               </>
                             )}
                           </button>
+
+                          {browserVoiceReady && (
+                            <button
+                              type="button"
+                              className="btn btn-outline btn-sm"
+                              onClick={
+                                isPlaying && playingSource === 'browser'
+                                  ? stopAudio
+                                  : handlePlayBrowserVoice
+                              }
+                            >
+                              {isPlaying && playingSource === 'browser' ? (
+                                <>
+                                  <Square size={14} aria-hidden="true" />
+                                  <span>Berhenti</span>
+                                </>
+                              ) : (
+                                <>
+                                  <Volume2 size={14} aria-hidden="true" />
+                                  <span>Suara Browser</span>
+                                </>
+                              )}
+                            </button>
+                          )}
                         </div>
                       </div>
                     </div>
+
+                    {browserVoiceNote && (
+                      <div className="alert-status" role="status">
+                        {browserVoiceNote}
+                      </div>
+                    )}
 
                     {audioError && (
                       <div className="alert-danger" role="alert">
