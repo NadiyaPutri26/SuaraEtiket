@@ -8,13 +8,21 @@ interface LabelStickerProps {
   aturan: AturanPakai;
   bahasa: BahasaKode;
   token: string;
+  showTicketCode?: boolean;
 }
 
 /**
  * Stiker QR thermal 50×30 mm. Hanya menyandikan URL token acak tanpa PII pasien.
  * Menjadi satu-satunya elemen yang tampil saat @media print aktif.
  */
-export function LabelSticker({ url, obat, aturan, bahasa, token }: LabelStickerProps) {
+export function LabelSticker({
+  url,
+  obat,
+  aturan,
+  bahasa,
+  token,
+  showTicketCode = true,
+}: LabelStickerProps) {
   const [qrSrc, setQrSrc] = useState<string>('');
 
   useEffect(() => {
@@ -67,7 +75,8 @@ export function LabelSticker({ url, obat, aturan, bahasa, token }: LabelStickerP
             {aturan.frekuensi} · {makanRingkas}
           </strong>
           <span className="thermal-meta">
-            {BAHASA_LABEL[bahasa]} · #{token.slice(0, 8)}
+            {BAHASA_LABEL[bahasa]}
+            {showTicketCode ? ` · #${token.slice(0, 8)}` : ''}
           </span>
         </div>
       </div>

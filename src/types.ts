@@ -2,12 +2,35 @@ export type BahasaKode = 'id' | 'jv' | 'su' | 'mad';
 
 export type WaktuMakan = 'sebelum' | 'sesudah' | 'saat';
 
+export type NotifikasiKategori = 'obat' | 'aturan' | 'etiket' | 'profil' | 'pengaturan' | 'sistem';
+
 export interface PharmacistProfile {
   id: string;
   nama_apoteker: string;
+  nama_instansi?: string;
+  alamat_instansi?: string;
+  telepon_instansi?: string;
+  nomor_sipa?: string;
   email: string;
   peran: 'apoteker' | 'admin';
   created_at?: string;
+}
+
+export interface NotifikasiItem {
+  id: string;
+  user_id: string;
+  judul: string;
+  pesan: string;
+  kategori: NotifikasiKategori;
+  dibaca: boolean;
+  created_at: string;
+}
+
+export interface AppSettings {
+  defaultBahasa: BahasaKode;
+  textSize: 'normal' | 'large';
+  toastsEnabled: boolean;
+  showTicketCodeOnSticker: boolean;
 }
 
 export interface Faskes {
@@ -23,10 +46,6 @@ export interface Obat {
   dosis: string;
   bentuk: string;
   aktif: boolean;
-  audio_id_url?: string | null;
-  audio_jv_url?: string | null;
-  audio_su_url?: string | null;
-  audio_mad_url?: string | null;
   created_at?: string;
 }
 
@@ -119,10 +138,10 @@ export function getAudioPath(bahasa: BahasaKode, id: string): string {
 }
 
 export function getItemAudioUrl(
-  item: Pick<Obat, 'id' | 'audio_id_url' | 'audio_jv_url' | 'audio_su_url' | 'audio_mad_url'>,
+  item: Pick<AturanPakai, 'id' | 'audio_id_url' | 'audio_jv_url' | 'audio_su_url' | 'audio_mad_url'>,
   bahasa: BahasaKode
 ): string {
-  const cloudUrl =
+  const uploadedUrl =
     bahasa === 'id'
       ? item.audio_id_url
       : bahasa === 'jv'
@@ -130,12 +149,12 @@ export function getItemAudioUrl(
         : bahasa === 'su'
           ? item.audio_su_url
           : item.audio_mad_url;
-  if (isSafeAudioUrl(cloudUrl)) return cloudUrl.trim();
+  if (isSafeAudioUrl(uploadedUrl)) return uploadedUrl.trim();
   return getAudioPath(bahasa, item.id);
 }
 
-export function hasCloudAudio(
-  item: Pick<Obat, 'audio_id_url' | 'audio_jv_url' | 'audio_su_url' | 'audio_mad_url'>
+export function hasUploadedAudio(
+  item: Pick<AturanPakai, 'audio_id_url' | 'audio_jv_url' | 'audio_su_url' | 'audio_mad_url'>
 ): boolean {
   return Boolean(
     isSafeAudioUrl(item.audio_id_url) ||

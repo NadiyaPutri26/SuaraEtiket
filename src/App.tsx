@@ -1,25 +1,45 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
+  clearAllNotifikasi,
+  createNotifikasi,
   fetchMasterData,
+  fetchNotifikasi,
   fetchPharmacistProfile,
   getCurrentSession,
   isSupabaseConfigured,
+  markAllNotifikasiRead,
+  markNotifikasiRead,
   signOutPharmacist,
   supabase,
 } from './lib/supabase';
-import { clearNonEssentialUiStorage } from './lib/clientStorage';
+import {
+  applyTextSizePreference,
+  clearNonEssentialUiStorage,
+  readAppSettings,
+  writeAppSettings,
+} from './lib/clientStorage';
+import { ToastProvider, useToast } from './components/ToastProvider';
 import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
-import { ApotekerPage } from './pages/ApotekerPage';
+import { ApotekerPage, type WorkspaceView } from './pages/ApotekerPage';
+import { ProfilPage } from './pages/ProfilPage';
 import { PasienPage } from './pages/PasienPage';
 import { CookieBanner } from './components/CookieBanner';
-import type { AturanPakai, Faskes, Obat, PharmacistProfile } from './types';
+import type {
+  AppSettings,
+  AturanPakai,
+  Faskes,
+  NotifikasiItem,
+  NotifikasiKategori,
+  Obat,
+  PharmacistProfile,
+} from './types';
 
 type ParsedRoute =
   | { view: 'home' }
   | { view: 'login'; mode: 'login' | 'register' }
-  | { view: 'apoteker' }
+  | { view: 'workspace'; section: WorkspaceView }
   | { view: 'pasien'; token: string };
 
 function parseHashRoute(rawHash: string): ParsedRoute {
@@ -33,14 +53,16 @@ function parseHashRoute(rawHash: string): ParsedRoute {
     return { view: 'login', mode };
   }
 
-  if (path === '/apoteker') {
-    return { view: 'apoteker' };
+  if (path === '/apoteker') return { view: 'workspace', section: 'etiket' };
+  if (path === '/katalog' || path === '/katalog/obat') {
+    return { view: 'workspace', section: 'obat' };
   }
+  if (path === '/katalog/aturan') return { view: 'workspace', section: 'aturan' };
+  if (path === '/profil') return { view: 'workspace', section: 'profil' };
+  if (path === '/pengaturan') return { view: 'workspace', section: 'pengaturan' };
+  if (path === '/kontak') return { view: 'workspace', section: 'kontak' };
 
-  if (path === '/e') {
-    return { view: 'pasien', token: '' };
-  }
-
+  if (path === '/e') return { view: 'pasien', token: '' };
   if (path.startsWith('/e/')) {
     const token = decodeURIComponent(path.slice(3)).split('/')[0].trim();
     return { view: 'pasien', token };
@@ -49,15 +71,42 @@ function parseHashRoute(rawHash: string): ParsedRoute {
   return { view: 'home' };
 }
 
-export function App() {
+function sectionToHash(section: WorkspaceView): string {
+  switch (section) {
+    case 'obat':
+      return '#/katalog/obat';
+    case 'aturan':
+      return '#/katalog/aturan';
+    case 'profil':
+      return '#/profil';
+    case 'pengaturan':
+      return '#/pengaturan';
+    case 'kontak':
+      return '#/kontak';
+    default:
+      return '#/apoteker';
+  }
+}
+
+function AppContent({
+  settings,
+  onSaveSettings,
+}: {
+  settings: AppSettings;
+  onSaveSettings: (next: AppSettings) => void;
+}) {
+  const { showToast } = useToast();
+
   const [route, setRoute] = useState<ParsedRoute>(() => parseHashRoute(window.location.hash));
   const [session, setSession] = useState<Session | null>(null);
   const [profile, setProfile] = useState<PharmacistProfile | null>(null);
+  const [profileLoaded, setProfileLoaded] = useState(false);
   const [authReady, setAuthReady] = useState<boolean>(!isSupabaseConfigured);
 
   const [faskesList, setFaskesList] = useState<Faskes[]>([]);
   const [obatList, setObatList] = useState<Obat[]>([]);
   const [aturanList, setAturanList] = useState<AturanPakai[]>([]);
+  const [notifications, setNotifications] = useState<NotifikasiItem[]>([]);
   const [dataReady, setDataReady] = useState<boolean>(false);
 
   useEffect(() => {
@@ -75,12 +124,23 @@ export function App() {
     setAturanList(res.aturan);
   }, []);
 
+  const loadAccountContext = useCallback(async (userId: string) => {
+    const [prof, notifs] = await Promise.all([
+      fetchPharmacistProfile(userId),
+      fetchNotifikasi(userId),
+    ]);
+    setProfile(prof);
+    setNotifications(notifs);
+    setProfileLoaded(true);
+  }, []);
+
   useEffect(() => {
     let active = true;
 
     if (!isSupabaseConfigured || !supabase) {
       setAuthReady(true);
       setDataReady(true);
+      setProfileLoaded(true);
       return () => {
         active = false;
       };
@@ -91,8 +151,9 @@ export function App() {
         if (!active) return;
         setSession(current);
         if (current?.user.id) {
-          const prof = await fetchPharmacistProfile(current.user.id);
-          if (active) setProfile(prof);
+          await loadAccountContext(current.user.id);
+        } else {
+          setProfileLoaded(true);
         }
         await refreshMasterData(Boolean(current));
       })
@@ -107,12 +168,12 @@ export function App() {
       if (!active) return;
       setSession(nextSession);
       if (nextSession?.user.id) {
-        fetchPharmacistProfile(nextSession.user.id).then((prof) => {
-          if (active) setProfile(prof);
-        });
+        loadAccountContext(nextSession.user.id);
         refreshMasterData(true);
       } else {
         setProfile(null);
+        setNotifications([]);
+        setProfileLoaded(true);
       }
     });
 
@@ -120,7 +181,7 @@ export function App() {
       active = false;
       sub.subscription.unsubscribe();
     };
-  }, [refreshMasterData]);
+  }, [refreshMasterData, loadAccountContext]);
 
   const navigateHash = useCallback((target: string) => {
     if (window.location.hash !== target) {
@@ -132,33 +193,87 @@ export function App() {
 
   useEffect(() => {
     if (!authReady) return;
-    if (route.view === 'apoteker' && !session) {
+    if (route.view === 'workspace' && !session) {
       navigateHash('#/login');
     }
   }, [authReady, session, route.view, navigateHash]);
 
+  const handleNotify = useCallback(
+    (input: {
+      kategori: NotifikasiKategori;
+      judul: string;
+      pesan: string;
+      tone: 'success' | 'error' | 'info';
+    }) => {
+      showToast({ tone: input.tone, title: input.judul, message: input.pesan });
+      if (session?.user.id && input.tone !== 'error') {
+        createNotifikasi({
+          user_id: session.user.id,
+          judul: input.judul,
+          pesan: input.pesan,
+          kategori: input.kategori,
+        }).then((saved) => {
+          if (saved) {
+            setNotifications((prev) => [saved, ...prev].slice(0, 40));
+          }
+        });
+      }
+    },
+    [session?.user.id, showToast]
+  );
+
+  async function handleMarkRead(id: string) {
+    if (!session?.user.id) return;
+    setNotifications((prev) => prev.map((item) => (item.id === id ? { ...item, dibaca: true } : item)));
+    await markNotifikasiRead(id, session.user.id);
+  }
+
+  async function handleMarkAllRead() {
+    if (!session?.user.id) return;
+    setNotifications((prev) => prev.map((item) => ({ ...item, dibaca: true })));
+    await markAllNotifikasiRead(session.user.id);
+  }
+
+  async function handleClearAllNotifications() {
+    if (!session?.user.id) return;
+    setNotifications([]);
+    await clearAllNotifikasi(session.user.id);
+    showToast({ tone: 'info', title: 'Riwayat notifikasi dibersihkan' });
+  }
+
   async function handleSignOut() {
     clearNonEssentialUiStorage();
-    await signOutPharmacist();
+    await signOutPharmacist('local');
     setSession(null);
     setProfile(null);
+    setNotifications([]);
     await refreshMasterData(false);
     navigateHash('#/');
   }
 
-  function handleLoginSuccess() {
-    navigateHash('#/apoteker');
+  async function handleGlobalSignOut() {
+    clearNonEssentialUiStorage();
+    setSession(null);
+    setProfile(null);
+    setNotifications([]);
+    await refreshMasterData(false);
+    navigateHash('#/');
+    showToast({ tone: 'info', title: 'Berhasil keluar dari semua perangkat' });
   }
 
   const isAuthenticated = Boolean(session);
-  const displayName =
-    profile?.nama_apoteker ||
+  const metaNamaApoteker =
     (session?.user.user_metadata?.nama_apoteker as string | undefined) ||
     (session?.user.user_metadata?.full_name as string | undefined) ||
-    session?.user.email ||
     '';
+  const metaNamaInstansi =
+    (session?.user.user_metadata?.nama_instansi as string | undefined) || '';
 
-  if (!dataReady || !authReady) {
+  const namaApoteker = profile?.nama_apoteker || metaNamaApoteker || session?.user.email || '';
+  const namaInstansi = (profile?.nama_instansi || metaNamaInstansi || '').trim();
+  const needsOnboarding = Boolean(session && profileLoaded && !namaInstansi);
+
+  if (!dataReady || !authReady || (session && !profileLoaded)) {
     return (
       <main className="loading-screen" id="konten-utama" role="status" aria-live="polite">
         <p>Memuat SuaraEtiket…</p>
@@ -177,22 +292,48 @@ export function App() {
           token={route.token}
           onSubmitToken={(tok) => navigateHash(`#/e/${encodeURIComponent(tok)}`)}
         />
-      ) : route.view === 'apoteker' && session ? (
-        <ApotekerPage
-          faskesList={faskesList}
-          obatList={obatList}
-          aturanList={aturanList}
-          userId={session.user.id}
-          displayName={displayName}
-          userEmail={session.user.email ?? ''}
-          onRefreshMasterData={() => refreshMasterData(true)}
-          onSignOut={handleSignOut}
-        />
+      ) : route.view === 'workspace' && session ? (
+        needsOnboarding ? (
+          <ProfilPage
+            userId={session.user.id}
+            userEmail={session.user.email ?? ''}
+            profile={profile}
+            fallbackNamaApoteker={metaNamaApoteker}
+            onboardingMode
+            onProfileSaved={(updated) => setProfile(updated)}
+            onNotify={handleNotify}
+            onSignOut={handleSignOut}
+          />
+        ) : (
+          <ApotekerPage
+            activeView={route.section}
+            onNavigateView={(section) => navigateHash(sectionToHash(section))}
+            faskesList={faskesList}
+            obatList={obatList}
+            aturanList={aturanList}
+            userId={session.user.id}
+            userEmail={session.user.email ?? ''}
+            profile={profile}
+            namaApoteker={namaApoteker}
+            namaInstansi={namaInstansi}
+            settings={settings}
+            onSaveSettings={onSaveSettings}
+            onProfileSaved={(updated) => setProfile(updated)}
+            notifications={notifications}
+            onMarkNotificationRead={handleMarkRead}
+            onMarkAllNotificationsRead={handleMarkAllRead}
+            onClearAllNotifications={handleClearAllNotifications}
+            onNotify={handleNotify}
+            onRefreshMasterData={() => refreshMasterData(true)}
+            onSignOut={handleSignOut}
+            onGlobalSignOut={handleGlobalSignOut}
+          />
+        )
       ) : route.view === 'login' ? (
         <LoginPage
           key={route.mode}
           initialMode={route.mode}
-          onLoginSuccess={handleLoginSuccess}
+          onLoginSuccess={() => navigateHash('#/apoteker')}
         />
       ) : (
         <LandingPage
@@ -205,7 +346,7 @@ export function App() {
         />
       )}
 
-      {(route.view === 'login' || route.view === 'apoteker') && (
+      {route.view === 'login' && (
         <footer className="app-footer no-print">
           <div className="container footer-inner">
             <p>
@@ -221,6 +362,25 @@ export function App() {
 
       <CookieBanner />
     </div>
+  );
+}
+
+export function App() {
+  const [settings, setSettings] = useState<AppSettings>(() => readAppSettings());
+
+  useEffect(() => {
+    applyTextSizePreference(settings.textSize);
+  }, [settings.textSize]);
+
+  const handleSaveSettings = useCallback((next: AppSettings) => {
+    setSettings(next);
+    writeAppSettings(next);
+  }, []);
+
+  return (
+    <ToastProvider enabled={settings.toastsEnabled}>
+      <AppContent settings={settings} onSaveSettings={handleSaveSettings} />
+    </ToastProvider>
   );
 }
 

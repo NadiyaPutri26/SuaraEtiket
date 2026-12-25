@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { Sparkles, Upload, RefreshCw, Plus, Search } from 'lucide-react';
 import { generateCatalogAudioMp3, translateCatalogText } from '../lib/catalogApi';
 import {
   readCatalogFilter,
@@ -20,15 +21,15 @@ import {
   BAHASA_AKTIF,
   BAHASA_LABEL,
   buildStandardDosageText,
-  hasCloudAudio,
+  hasUploadedAudio,
   type AturanPakai,
   type BahasaKode,
+  type NotifikasiKategori,
   type Obat,
   type WaktuMakan,
 } from '../types';
 
-type CatalogKind = 'obat' | 'aturan';
-type EntryMode = 'otomatis' | 'manual';
+export type CatalogKind = 'obat' | 'aturan';
 
 interface LangAudioState {
   text: string;
@@ -43,9 +44,17 @@ interface LangAudioState {
 }
 
 interface CatalogManagerProps {
+  mode: CatalogKind;
+  onSwitchMode: (mode: CatalogKind) => void;
   obatList: Obat[];
   aturanList: AturanPakai[];
   onCatalogChanged: (kind?: CatalogKind, focusId?: string) => Promise<void>;
+  onNotify: (input: {
+    kategori: NotifikasiKategori;
+    judul: string;
+    pesan: string;
+    tone: 'success' | 'error' | 'info';
+  }) => void;
 }
 
 const BENTUK_OPTIONS = [
@@ -60,52 +69,18 @@ const BENTUK_OPTIONS = [
 ];
 
 function createEmptyLangMap(): Record<BahasaKode, LangAudioState> {
-  return {
-    id: {
-      text: '',
-      base64: '',
-      uploadedFile: null,
-      uploadedPreviewUrl: '',
-      existingUrl: null,
-      sizeBytes: 0,
-      loading: false,
-      stale: false,
-      error: '',
-    },
-    jv: {
-      text: '',
-      base64: '',
-      uploadedFile: null,
-      uploadedPreviewUrl: '',
-      existingUrl: null,
-      sizeBytes: 0,
-      loading: false,
-      stale: false,
-      error: '',
-    },
-    su: {
-      text: '',
-      base64: '',
-      uploadedFile: null,
-      uploadedPreviewUrl: '',
-      existingUrl: null,
-      sizeBytes: 0,
-      loading: false,
-      stale: false,
-      error: '',
-    },
-    mad: {
-      text: '',
-      base64: '',
-      uploadedFile: null,
-      uploadedPreviewUrl: '',
-      existingUrl: null,
-      sizeBytes: 0,
-      loading: false,
-      stale: false,
-      error: '',
-    },
-  };
+  const empty = (): LangAudioState => ({
+    text: '',
+    base64: '',
+    uploadedFile: null,
+    uploadedPreviewUrl: '',
+    existingUrl: null,
+    sizeBytes: 0,
+    loading: false,
+    stale: false,
+    error: '',
+  });
+  return { id: empty(), jv: empty(), su: empty(), mad: empty() };
 }
 
 function formatBytes(bytes: number): string {
@@ -120,23 +95,24 @@ function normalizeFreqPreset(value: string): '1x1' | '2x1' | '3x1' {
 }
 
 export function CatalogManager({
+  mode,
+  onSwitchMode,
   obatList,
   aturanList,
   onCatalogChanged,
+  onNotify,
 }: CatalogManagerProps) {
-  const [formKind, setFormKind] = useState<CatalogKind>('obat');
-  const [entryMode, setEntryMode] = useState<EntryMode>('otomatis');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>(() => readCatalogFilter());
 
-  // Field Obat (dengan draf ringan di localStorage saat mode tambah baru)
+  // Form Obat (tanpa audio)
   const initialDraft = useMemo(() => readObatDraft(), []);
   const [obatId, setObatId] = useState<string>(() => initialDraft?.id || getNextObatId(obatList));
   const [obatNama, setObatNama] = useState<string>(() => initialDraft?.nama || '');
   const [obatDosis, setObatDosis] = useState<string>(() => initialDraft?.dosis || '');
   const [obatBentuk, setObatBentuk] = useState<string>(() => initialDraft?.bentuk || 'Tablet');
 
-  // Field Aturan Pakai terstruktur (1x/2x/3x × sebelum/sesudah/saat makan + catatan opsional)
+  // Form Aturan Pakai (dengan teks & audio 4 bahasa)
   const [aturanId, setAturanId] = useState<string>(() => getNextAturanId(aturanList));
   const [aturanFrekuensi, setAturanFrekuensi] = useState<'1x1' | '2x1' | '3x1'>('3x1');
   const [aturanWaktuMakan, setAturanWaktuMakan] = useState<WaktuMakan>('sesudah');
@@ -147,32 +123,41 @@ export function CatalogManager({
     [aturanFrekuensi, aturanWaktuMakan, aturanCatatan]
   );
 
-  // Audio & terjemahan 4 bahasa (Indonesia, Jawa, Sunda, Madura)
   const [langMap, setLangMap] = useState<Record<BahasaKode, LangAudioState>>(createEmptyLangMap);
   const [translating, setTranslating] = useState(false);
   const [saving, setSaving] = useState(false);
-  const [verifiedReviewed, setVerifiedReviewed] = useState(false);
   const [statusMsg, setStatusMsg] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
-  const [tableNotice, setTableNotice] = useState('');
-  const [tableError, setTableError] = useState('');
 
   const suggestedObatId = useMemo(() => getNextObatId(obatList), [obatList]);
   const suggestedAturanId = useMemo(() => getNextAturanId(aturanList), [aturanList]);
 
-  // Simpan filter pencarian di localStorage (preferensi UI non-sensitif)
   useEffect(() => {
     writeCatalogFilter(searchQuery);
   }, [searchQuery]);
 
-  // Simpan draf obat baru sementara di localStorage
   useEffect(() => {
-    if (formKind === 'obat' && !editingId) {
+    if (mode === 'obat' && !editingId) {
       writeObatDraft({ id: obatId, nama: obatNama, dosis: obatDosis, bentuk: obatBentuk });
     }
-  }, [formKind, editingId, obatId, obatNama, obatDosis, obatBentuk]);
+  }, [mode, editingId, obatId, obatNama, obatDosis, obatBentuk]);
 
-  // Bersihkan Object URL pratinjau manual saat unmount
+  useEffect(() => {
+    // Bersihkan mode edit saat pengguna berpindah halaman Obat <-> Aturan
+    setEditingId(null);
+    setStatusMsg('');
+    setErrorMsg('');
+    if (mode === 'obat') {
+      setObatId((curr) => curr || getNextObatId(obatList));
+    } else {
+      setAturanId((curr) => curr || getNextAturanId(aturanList));
+      setLangMap((prev) =>
+        prev.id.text.trim() ? prev : { ...prev, id: { ...prev.id, text: aturanTeksId } }
+      );
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode]);
+
   useEffect(() => {
     return () => {
       for (const b of BAHASA_AKTIF) {
@@ -182,13 +167,13 @@ export function CatalogManager({
     };
   }, [langMap]);
 
-  const activeId = formKind === 'obat' ? obatId : aturanId;
+  const activeId = mode === 'obat' ? obatId : aturanId;
   const isAnyAudioLoading = BAHASA_AKTIF.some((b) => langMap[b.kode].loading);
   const isBusy = translating || isAnyAudioLoading || saving;
 
   const hasDuplicateId =
     !editingId &&
-    (formKind === 'obat'
+    (mode === 'obat'
       ? obatList.some((o) => o.id.toLowerCase() === obatId.trim().toLowerCase())
       : aturanList.some((a) => a.id.toLowerCase() === aturanId.trim().toLowerCase()));
 
@@ -218,144 +203,97 @@ export function CatalogManager({
 
   const canSave = useMemo(() => {
     if (isBusy || hasDuplicateId || !activeId.trim()) return false;
-    if (formKind === 'obat') {
-      if (!obatNama.trim() || !obatDosis.trim() || !obatBentuk.trim()) return false;
-    } else {
-      if (!aturanTeksId.trim()) return false;
-      const hasAllTexts = BAHASA_AKTIF.every((b) => langMap[b.kode].text.trim().length > 0);
-      if (!hasAllTexts) return false;
+    if (mode === 'obat') {
+      return Boolean(obatNama.trim() && obatDosis.trim() && obatBentuk.trim());
     }
-
-    if (entryMode === 'otomatis') {
-      const hasAllAudio = BAHASA_AKTIF.every((b) => {
-        const s = langMap[b.kode];
-        const hasAudio = Boolean(s.base64 || s.uploadedFile || s.existingUrl);
-        return hasAudio && !s.stale && !s.loading;
-      });
-      return hasAllAudio && verifiedReviewed;
-    }
-
-    // Mode manual: apoteker bebas menyimpan dengan file MP3 unggahan sendiri atau audio lama (saat edit)
-    return verifiedReviewed;
+    const idText = langMap.id.text.trim() || aturanTeksId.trim();
+    const hasRegionals =
+      langMap.jv.text.trim().length > 0 &&
+      langMap.su.text.trim().length > 0 &&
+      langMap.mad.text.trim().length > 0;
+    return Boolean(idText && hasRegionals);
   }, [
     isBusy,
     hasDuplicateId,
     activeId,
-    formKind,
+    mode,
     obatNama,
     obatDosis,
     obatBentuk,
-    aturanTeksId,
     langMap,
-    entryMode,
-    verifiedReviewed,
+    aturanTeksId,
   ]);
 
-  function resetForm(nextKind: CatalogKind, nextObatList = obatList, nextAturanList = aturanList) {
-    setFormKind(nextKind);
+  function resetForm(
+    targetMode: CatalogKind = mode,
+    nextObatList = obatList,
+    nextAturanList = aturanList
+  ) {
     setEditingId(null);
-    setObatId(getNextObatId(nextObatList));
-    setObatNama('');
-    setObatDosis('');
-    setObatBentuk('Tablet');
-    setAturanId(getNextAturanId(nextAturanList));
-    setAturanFrekuensi('3x1');
-    setAturanWaktuMakan('sesudah');
-    setAturanCatatan('');
-    setLangMap(createEmptyLangMap());
-    setVerifiedReviewed(false);
     setStatusMsg('');
     setErrorMsg('');
-    writeObatDraft({ id: getNextObatId(nextObatList), nama: '', dosis: '', bentuk: 'Tablet' });
+    if (targetMode === 'obat') {
+      const nextId = getNextObatId(nextObatList);
+      setObatId(nextId);
+      setObatNama('');
+      setObatDosis('');
+      setObatBentuk('Tablet');
+      writeObatDraft({ id: nextId, nama: '', dosis: '', bentuk: 'Tablet' });
+    } else {
+      setAturanId(getNextAturanId(nextAturanList));
+      setAturanFrekuensi('3x1');
+      setAturanWaktuMakan('sesudah');
+      setAturanCatatan('');
+      const fresh = createEmptyLangMap();
+      fresh.id.text = buildStandardDosageText('3x1', 'sesudah', '');
+      setLangMap(fresh);
+    }
   }
 
   function handleStartEditObat(item: Obat) {
-    setFormKind('obat');
+    if (mode !== 'obat') onSwitchMode('obat');
     setEditingId(item.id);
-    setEntryMode('manual');
     setObatId(item.id);
     setObatNama(item.nama);
     setObatDosis(item.dosis);
     setObatBentuk(item.bentuk);
-    setLangMap({
-      id: {
-        ...createEmptyLangMap().id,
-        text: `${item.nama} ${item.dosis}, ${item.bentuk}`,
-        existingUrl: item.audio_id_url ?? null,
-      },
-      jv: {
-        ...createEmptyLangMap().jv,
-        text: `${item.nama} ${item.dosis}, ${item.bentuk}`,
-        existingUrl: item.audio_jv_url ?? null,
-      },
-      su: {
-        ...createEmptyLangMap().su,
-        text: `${item.nama} ${item.dosis}, ${item.bentuk}`,
-        existingUrl: item.audio_su_url ?? null,
-      },
-      mad: {
-        ...createEmptyLangMap().mad,
-        text: `${item.nama} ${item.dosis}, ${item.bentuk}`,
-        existingUrl: item.audio_mad_url ?? null,
-      },
-    });
-    setVerifiedReviewed(false);
-    setStatusMsg(`Mengubah obat ${item.id} — ${item.nama}.`);
+    setStatusMsg(`Mengubah data obat ${item.id} — ${item.nama}.`);
     setErrorMsg('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function handleStartEditAturan(item: AturanPakai) {
-    setFormKind('aturan');
+    if (mode !== 'aturan') onSwitchMode('aturan');
     setEditingId(item.id);
-    setEntryMode('manual');
     setAturanId(item.id);
     setAturanFrekuensi(normalizeFreqPreset(item.frekuensi));
     setAturanWaktuMakan(item.waktu_makan);
     setAturanCatatan(item.catatan ?? '');
+    const fresh = createEmptyLangMap();
     setLangMap({
-      id: {
-        ...createEmptyLangMap().id,
-        text: item.teks_id,
-        existingUrl: item.audio_id_url ?? null,
-      },
-      jv: {
-        ...createEmptyLangMap().jv,
-        text: item.teks_jv,
-        existingUrl: item.audio_jv_url ?? null,
-      },
-      su: {
-        ...createEmptyLangMap().su,
-        text: item.teks_su,
-        existingUrl: item.audio_su_url ?? null,
-      },
-      mad: {
-        ...createEmptyLangMap().mad,
-        text: item.teks_mad,
-        existingUrl: item.audio_mad_url ?? null,
-      },
+      id: { ...fresh.id, text: item.teks_id, existingUrl: item.audio_id_url ?? null },
+      jv: { ...fresh.jv, text: item.teks_jv, existingUrl: item.audio_jv_url ?? null },
+      su: { ...fresh.su, text: item.teks_su, existingUrl: item.audio_su_url ?? null },
+      mad: { ...fresh.mad, text: item.teks_mad, existingUrl: item.audio_mad_url ?? null },
     });
-    setVerifiedReviewed(false);
     setStatusMsg(`Mengubah aturan pakai ${item.id}.`);
     setErrorMsg('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
   function updateLangText(kode: BahasaKode, value: string) {
-    setVerifiedReviewed(false);
     setLangMap((prev) => ({
       ...prev,
       [kode]: {
         ...prev[kode],
         text: value,
-        stale: entryMode === 'otomatis' && Boolean(prev[kode].base64),
+        stale: Boolean(prev[kode].base64),
         error: '',
       },
     }));
   }
 
-  function handleManualFileChange(kode: BahasaKode, file: File | null) {
-    setVerifiedReviewed(false);
+  function handleFileUpload(kode: BahasaKode, file: File | null) {
     setErrorMsg('');
     if (!file) return;
 
@@ -404,12 +342,11 @@ export function CatalogManager({
     if (!targetText) {
       setLangMap((prev) => ({
         ...prev,
-        [kode]: { ...prev[kode], error: `Isi teks ${BAHASA_LABEL[kode]} terlebih dahulu.` },
+        [kode]: { ...prev[kode], error: `Isi naskah ${BAHASA_LABEL[kode]} terlebih dahulu.` },
       }));
       return false;
     }
 
-    setVerifiedReviewed(false);
     setLangMap((prev) => ({
       ...prev,
       [kode]: { ...prev[kode], loading: true, error: '' },
@@ -433,12 +370,13 @@ export function CatalogManager({
       }));
       return true;
     } catch (err) {
+      const msg = err instanceof Error ? err.message : `Gagal membuat audio ${BAHASA_LABEL[kode]}.`;
       setLangMap((prev) => ({
         ...prev,
         [kode]: {
           ...prev[kode],
           loading: false,
-          error: err instanceof Error ? err.message : `Gagal membuat MP3 ${BAHASA_LABEL[kode]}.`,
+          error: msg,
         },
       }));
       return false;
@@ -448,37 +386,23 @@ export function CatalogManager({
   async function handleAutoTranslateAndGenerate() {
     setErrorMsg('');
     setStatusMsg('');
-    setVerifiedReviewed(false);
 
-    if (!activeId.trim()) {
-      setErrorMsg('Kode ID wajib diisi (contoh: 04 atau A5).');
-      return;
-    }
-    if (formKind === 'obat' && (!obatNama.trim() || !obatDosis.trim() || !obatBentuk.trim())) {
-      setErrorMsg('Lengkapi nama obat, dosis, dan bentuk sediaan terlebih dahulu.');
+    if (!aturanId.trim()) {
+      setErrorMsg('Isi kode aturan pakai terlebih dahulu (contoh: A5).');
       return;
     }
 
     setTranslating(true);
-    setStatusMsg('Menyiapkan naskah Bahasa Indonesia, Jawa, Sunda, dan Madura…');
+    setStatusMsg('Menerjemahkan aturan pakai ke empat bahasa…');
 
     try {
-      const translated = await translateCatalogText(
-        formKind === 'obat'
-          ? {
-              kind: 'obat',
-              nama: obatNama.trim(),
-              dosis: obatDosis.trim(),
-              bentuk: obatBentuk.trim(),
-            }
-          : {
-              kind: 'aturan',
-              teks_id: aturanTeksId,
-              frekuensi: aturanFrekuensi,
-              waktu_makan: aturanWaktuMakan,
-              catatan: aturanCatatan.trim(),
-            }
-      );
+      const translated = await translateCatalogText({
+        kind: 'aturan',
+        teks_id: aturanTeksId,
+        frekuensi: aturanFrekuensi,
+        waktu_makan: aturanWaktuMakan,
+        catatan: aturanCatatan.trim(),
+      });
 
       setLangMap((prev) => ({
         id: { ...prev.id, text: translated.teks_id, base64: '', stale: false, error: '' },
@@ -497,25 +421,45 @@ export function CatalogManager({
 
       let okCount = 0;
       for (const b of BAHASA_AKTIF) {
-        setStatusMsg(`Membuat audio MP3 ${b.label}…`);
+        setStatusMsg(`Membuat audio ${b.label}…`);
         const ok = await generateSingleAudio(b.kode, texts[b.kode]);
         if (ok) okCount += 1;
       }
 
       if (okCount === BAHASA_AKTIF.length) {
-        setStatusMsg('Selesai. Tinjau teks & putar keempat audio MP3 sebelum menyimpan.');
+        const msg = 'Keempat naskah dan audio selesai dibuat. Silakan putar untuk memeriksa.';
+        setStatusMsg(msg);
+        onNotify({
+          kategori: 'aturan',
+          judul: 'Audio aturan pakai siap',
+          pesan: `Naskah dan audio 4 bahasa untuk kode ${aturanId} berhasil dibuat.`,
+          tone: 'success',
+        });
+      } else if (okCount > 0) {
+        setStatusMsg('');
+        setErrorMsg(
+          `Terjemahan selesai, namun hanya ${okCount} dari 4 audio yang berhasil dibuat. Anda dapat mengulangi atau mengunggah file .mp3 pada bahasa yang gagal.`
+        );
       } else {
         setStatusMsg('');
         setErrorMsg(
-          `${okCount} dari ${BAHASA_AKTIF.length} MP3 berhasil dibuat. Klik Buat Ulang Audio pada bahasa yang belum selesai.`
+          'Terjemahan selesai, tetapi pembuatan audio otomatis sedang tidak tersedia. Anda dapat mengunggah file .mp3 langsung pada setiap kolom bahasa.'
         );
       }
     } catch (err) {
       setTranslating(false);
       setStatusMsg('');
-      setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal menerjemahkan teks ke bahasa daerah.'
-      );
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Gagal menyiapkan terjemahan dan audio. Anda tetap dapat mengisi naskah dan mengunggah file .mp3 sendiri.';
+      setErrorMsg(msg);
+      onNotify({
+        kategori: 'aturan',
+        judul: 'Terjemahan otomatis gagal',
+        pesan: msg,
+        tone: 'error',
+      });
     }
   }
 
@@ -523,42 +467,25 @@ export function CatalogManager({
     if (!canSave) return;
     setSaving(true);
     setErrorMsg('');
-    setStatusMsg('Menyimpan data dan mengunggah audio MP3 ke Supabase…');
+    setStatusMsg(mode === 'obat' ? 'Menyimpan data obat…' : 'Menyimpan aturan pakai dan audio…');
 
     try {
-      const audioPayload = {
-        id: langMap.id.uploadedFile || langMap.id.base64 || null,
-        jv: langMap.jv.uploadedFile || langMap.jv.base64 || null,
-        su: langMap.su.uploadedFile || langMap.su.base64 || null,
-        mad: langMap.mad.uploadedFile || langMap.mad.base64 || null,
-      };
-
-      const existingUrls = {
-        audio_id_url: langMap.id.existingUrl,
-        audio_jv_url: langMap.jv.existingUrl,
-        audio_su_url: langMap.su.existingUrl,
-        audio_mad_url: langMap.mad.existingUrl,
-      };
-
-      if (formKind === 'obat') {
+      if (mode === 'obat') {
         const saved = await upsertObat(
           {
             id: obatId.trim(),
             nama: obatNama.trim(),
             dosis: obatDosis.trim(),
             bentuk: obatBentuk.trim(),
-            audio: audioPayload,
-            existingUrls,
           },
           Boolean(editingId)
         );
         await onCatalogChanged('obat', saved.id);
+        const judul = editingId ? 'Data obat diperbarui' : 'Obat berhasil ditambahkan';
+        const pesan = `${saved.id} — ${saved.nama} ${saved.dosis} (${saved.bentuk})`;
         resetForm('obat', [...obatList.filter((o) => o.id !== saved.id), saved], aturanList);
-        setStatusMsg(
-          editingId
-            ? `Obat ${saved.id} — ${saved.nama} berhasil diperbarui.`
-            : `Obat ${saved.id} — ${saved.nama} berhasil ditambahkan ke database.`
-        );
+        setStatusMsg(`${judul}: ${pesan}.`);
+        onNotify({ kategori: 'obat', judul, pesan, tone: 'success' });
       } else {
         const saved = await upsertAturanPakai(
           {
@@ -570,158 +497,160 @@ export function CatalogManager({
             teks_jv: langMap.jv.text.trim(),
             teks_su: langMap.su.text.trim(),
             teks_mad: langMap.mad.text.trim(),
-            audio: audioPayload,
-            existingUrls,
+            audio: {
+              id: langMap.id.uploadedFile || langMap.id.base64 || null,
+              jv: langMap.jv.uploadedFile || langMap.jv.base64 || null,
+              su: langMap.su.uploadedFile || langMap.su.base64 || null,
+              mad: langMap.mad.uploadedFile || langMap.mad.base64 || null,
+            },
+            existingUrls: {
+              audio_id_url: langMap.id.existingUrl,
+              audio_jv_url: langMap.jv.existingUrl,
+              audio_su_url: langMap.su.existingUrl,
+              audio_mad_url: langMap.mad.existingUrl,
+            },
           },
           Boolean(editingId)
         );
         await onCatalogChanged('aturan', saved.id);
+        const judul = editingId ? 'Aturan pakai diperbarui' : 'Aturan pakai berhasil ditambahkan';
+        const pesan = `${saved.id} · ${saved.frekuensi} ${saved.waktu_makan} makan`;
         resetForm('aturan', obatList, [...aturanList.filter((a) => a.id !== saved.id), saved]);
-        setStatusMsg(
-          editingId
-            ? `Aturan pakai ${saved.id} berhasil diperbarui.`
-            : `Aturan pakai ${saved.id} berhasil ditambahkan ke database.`
-        );
+        setStatusMsg(`${judul}: ${pesan}.`);
+        onNotify({ kategori: 'aturan', judul, pesan, tone: 'success' });
       }
     } catch (err) {
       setStatusMsg('');
-      setErrorMsg(err instanceof Error ? err.message : 'Gagal menyimpan data ke Supabase.');
+      const msg = err instanceof Error ? err.message : 'Gagal menyimpan data.';
+      setErrorMsg(msg);
+      onNotify({
+        kategori: mode === 'obat' ? 'obat' : 'aturan',
+        judul: 'Gagal menyimpan data',
+        pesan: msg,
+        tone: 'error',
+      });
     } finally {
       setSaving(false);
     }
   }
 
   async function handleToggleObat(item: Obat) {
-    setTableError('');
-    setTableNotice('');
     try {
       await toggleObatAktif(item.id, !item.aktif);
       await onCatalogChanged();
-      setTableNotice(
-        `Status obat ${item.id} diubah menjadi ${!item.aktif ? 'Aktif' : 'Nonaktif'}.`
-      );
+      onNotify({
+        kategori: 'obat',
+        judul: 'Status obat diperbarui',
+        pesan: `${item.nama} sekarang ${!item.aktif ? 'Aktif' : 'Nonaktif'}.`,
+        tone: 'info',
+      });
     } catch (err) {
-      setTableError(err instanceof Error ? err.message : 'Gagal memperbarui status obat.');
+      onNotify({
+        kategori: 'obat',
+        judul: 'Gagal memperbarui status',
+        pesan: err instanceof Error ? err.message : 'Tidak dapat mengubah status obat.',
+        tone: 'error',
+      });
     }
   }
 
   async function handleDeleteObat(item: Obat) {
-    setTableError('');
-    setTableNotice('');
     try {
       await deleteObat(item.id);
       await onCatalogChanged();
-      setTableNotice(`Obat ${item.id} (${item.nama}) telah dihapus.`);
       if (editingId === item.id) resetForm('obat');
+      onNotify({
+        kategori: 'obat',
+        judul: 'Obat dihapus',
+        pesan: `${item.id} — ${item.nama} telah dihapus dari daftar.`,
+        tone: 'success',
+      });
     } catch (err) {
-      setTableError(err instanceof Error ? err.message : 'Gagal menghapus obat.');
+      onNotify({
+        kategori: 'obat',
+        judul: 'Tidak dapat menghapus obat',
+        pesan: err instanceof Error ? err.message : 'Obat gagal dihapus.',
+        tone: 'error',
+      });
     }
   }
 
   async function handleToggleAturan(item: AturanPakai) {
-    setTableError('');
-    setTableNotice('');
     const nextAktif = !(item.aktif !== false);
     try {
       await toggleAturanAktif(item.id, nextAktif);
       await onCatalogChanged();
-      setTableNotice(`Status aturan ${item.id} diubah menjadi ${nextAktif ? 'Aktif' : 'Nonaktif'}.`);
+      onNotify({
+        kategori: 'aturan',
+        judul: 'Status aturan diperbarui',
+        pesan: `${item.id} sekarang ${nextAktif ? 'Aktif' : 'Nonaktif'}.`,
+        tone: 'info',
+      });
     } catch (err) {
-      setTableError(err instanceof Error ? err.message : 'Gagal memperbarui status aturan pakai.');
+      onNotify({
+        kategori: 'aturan',
+        judul: 'Gagal memperbarui status',
+        pesan: err instanceof Error ? err.message : 'Tidak dapat mengubah status aturan pakai.',
+        tone: 'error',
+      });
     }
   }
 
   async function handleDeleteAturan(item: AturanPakai) {
-    setTableError('');
-    setTableNotice('');
     try {
       await deleteAturanPakai(item.id);
       await onCatalogChanged();
-      setTableNotice(`Aturan pakai ${item.id} telah dihapus.`);
       if (editingId === item.id) resetForm('aturan');
+      onNotify({
+        kategori: 'aturan',
+        judul: 'Aturan pakai dihapus',
+        pesan: `Kode ${item.id} telah dihapus dari daftar.`,
+        tone: 'success',
+      });
     } catch (err) {
-      setTableError(err instanceof Error ? err.message : 'Gagal menghapus aturan pakai.');
+      onNotify({
+        kategori: 'aturan',
+        judul: 'Tidak dapat menghapus aturan',
+        pesan: err instanceof Error ? err.message : 'Aturan pakai gagal dihapus.',
+        tone: 'error',
+      });
     }
   }
 
   return (
     <div className="catalog-stack">
-      <section className="card" aria-labelledby="catalog-form-title">
+      <section className="card ws-card" aria-labelledby="catalog-form-title">
         <div className="panel-title-row">
           <div>
             <h2 id="catalog-form-title">
-              {editingId
-                ? `Ubah ${formKind === 'obat' ? 'Obat' : 'Aturan Pakai'} (${editingId})`
-                : 'Kelola Katalog Obat & Aturan Pakai (CRUD)'}
+              {mode === 'obat'
+                ? editingId
+                  ? `Ubah Obat (${editingId})`
+                  : 'Tambah Obat'
+                : editingId
+                  ? `Ubah Aturan Pakai (${editingId})`
+                  : 'Tambah Aturan Pakai'}
             </h2>
             <p className="muted-sm">
-              Pilih mode <strong>Otomatis</strong> (terjemah &amp; buat MP3 di server) atau{' '}
-              <strong>Manual</strong> (tulis teks &amp; unggah file MP3 sendiri).
+              {mode === 'obat'
+                ? 'Catat kode, nama obat, dosis, dan bentuk sediaan. Bagian obat tidak menggunakan file audio.'
+                : 'Susun kalimat aturan pakai, terjemahkan ke empat bahasa, lalu buat atau unggah audio .mp3.'}
             </p>
           </div>
-
-          <div className="catalog-header-switches">
-            <div className="auth-tabs catalog-kind-switch" role="tablist" aria-label="Jenis katalog">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={formKind === 'obat'}
-                className={`auth-tab ${formKind === 'obat' ? 'is-active' : ''}`}
-                onClick={() => resetForm('obat')}
-                disabled={isBusy}
-              >
-                Obat
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={formKind === 'aturan'}
-                className={`auth-tab ${formKind === 'aturan' ? 'is-active' : ''}`}
-                onClick={() => resetForm('aturan')}
-                disabled={isBusy}
-              >
-                Aturan Pakai
-              </button>
-            </div>
-
-            <div className="auth-tabs catalog-mode-switch" role="tablist" aria-label="Mode pengisian">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={entryMode === 'otomatis'}
-                className={`auth-tab ${entryMode === 'otomatis' ? 'is-active' : ''}`}
-                onClick={() => {
-                  setEntryMode('otomatis');
-                  setVerifiedReviewed(false);
-                }}
-                disabled={isBusy}
-              >
-                Otomatis
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={entryMode === 'manual'}
-                className={`auth-tab ${entryMode === 'manual' ? 'is-active' : ''}`}
-                onClick={() => {
-                  setEntryMode('manual');
-                  setVerifiedReviewed(false);
-                }}
-                disabled={isBusy}
-              >
-                Manual
-              </button>
-            </div>
-          </div>
+          {editingId && (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              onClick={() => resetForm(mode)}
+              disabled={isBusy}
+            >
+              Batal Ubah
+            </button>
+          )}
         </div>
 
-        {/* Tahap 1: Data Utama */}
-        <div className="catalog-step-block">
-          <h3 className="catalog-step-title">
-            1. Data {formKind === 'obat' ? 'Obat' : 'Aturan Pakai (1x / 2x / 3x & Waktu Makan)'}
-          </h3>
-
-          {formKind === 'obat' ? (
+        {mode === 'obat' ? (
+          <div className="stack-md">
             <div className="form-grid-4">
               <div className="field">
                 <label htmlFor="cat-obat-id">Kode Obat</label>
@@ -782,7 +711,41 @@ export function CatalogManager({
                 </select>
               </div>
             </div>
-          ) : (
+
+            {hasDuplicateId && (
+              <div className="alert-warn" role="alert">
+                Kode obat <strong>{obatId}</strong> sudah terdaftar. Gunakan kode lain atau pilih
+                Ubah pada tabel di bawah.
+              </div>
+            )}
+
+            {statusMsg && (
+              <div className="alert-status" role="status" aria-live="polite">
+                {statusMsg}
+              </div>
+            )}
+            {errorMsg && (
+              <div className="alert-danger" role="alert">
+                {errorMsg}
+              </div>
+            )}
+
+            <div className="save-actions">
+              <button
+                type="button"
+                className="btn btn-primary"
+                disabled={!canSave}
+                onClick={handleSave}
+              >
+                <Plus size={16} aria-hidden="true" />
+                <span>
+                  {saving ? 'Menyimpan…' : editingId ? 'Simpan Perubahan Obat' : 'Tambah Obat'}
+                </span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="stack-lg">
             <div className="stack-md">
               <div className="form-grid-4">
                 <div className="field">
@@ -807,9 +770,12 @@ export function CatalogManager({
                   <select
                     id="cat-aturan-frek"
                     value={aturanFrekuensi}
-                    onChange={(e) =>
-                      setAturanFrekuensi(e.target.value as '1x1' | '2x1' | '3x1')
-                    }
+                    onChange={(e) => {
+                      const next = e.target.value as '1x1' | '2x1' | '3x1';
+                      setAturanFrekuensi(next);
+                      const nextText = buildStandardDosageText(next, aturanWaktuMakan, aturanCatatan);
+                      setLangMap((prev) => ({ ...prev, id: { ...prev.id, text: nextText } }));
+                    }}
                     disabled={isBusy}
                   >
                     <option value="1x1">1x sehari (malam)</option>
@@ -823,7 +789,12 @@ export function CatalogManager({
                   <select
                     id="cat-aturan-makan"
                     value={aturanWaktuMakan}
-                    onChange={(e) => setAturanWaktuMakan(e.target.value as WaktuMakan)}
+                    onChange={(e) => {
+                      const next = e.target.value as WaktuMakan;
+                      setAturanWaktuMakan(next);
+                      const nextText = buildStandardDosageText(aturanFrekuensi, next, aturanCatatan);
+                      setLangMap((prev) => ({ ...prev, id: { ...prev.id, text: nextText } }));
+                    }}
                     disabled={isBusy}
                   >
                     <option value="sesudah">Sesudah makan</option>
@@ -833,13 +804,22 @@ export function CatalogManager({
                 </div>
 
                 <div className="field">
-                  <label htmlFor="cat-aturan-catatan">Catatan Opsional</label>
+                  <label htmlFor="cat-aturan-catatan">Catatan Tambahan</label>
                   <input
                     id="cat-aturan-catatan"
                     type="text"
                     value={aturanCatatan}
-                    onChange={(e) => setAturanCatatan(e.target.value)}
-                    placeholder="Misal: Wajib dihabiskan"
+                    onChange={(e) => {
+                      const next = e.target.value;
+                      setAturanCatatan(next);
+                      const nextText = buildStandardDosageText(
+                        aturanFrekuensi,
+                        aturanWaktuMakan,
+                        next
+                      );
+                      setLangMap((prev) => ({ ...prev, id: { ...prev.id, text: nextText } }));
+                    }}
+                    placeholder="Opsional, misal: Wajib dihabiskan"
                     maxLength={140}
                     disabled={isBusy}
                   />
@@ -847,370 +827,343 @@ export function CatalogManager({
               </div>
 
               <div className="generated-rule-box">
-                <span className="script-label">Kalimat Bahasa Indonesia (Otomatis dari Paket)</span>
+                <span className="script-label">Pratinjau Kalimat Bahasa Indonesia</span>
                 <p>{aturanTeksId}</p>
               </div>
-            </div>
-          )}
 
-          {hasDuplicateId && (
-            <div className="alert-warn" role="alert">
-              Kode <strong>{activeId}</strong> sudah terdaftar. Ubah kode atau klik Edit pada tabel
-              di bawah.
-            </div>
-          )}
+              {hasDuplicateId && (
+                <div className="alert-warn" role="alert">
+                  Kode aturan <strong>{aturanId}</strong> sudah terdaftar. Gunakan kode lain atau
+                  pilih Ubah pada tabel di bawah.
+                </div>
+              )}
 
-          {entryMode === 'otomatis' && (
+              <div className="save-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleAutoTranslateAndGenerate}
+                  disabled={isBusy}
+                >
+                  <Sparkles size={16} aria-hidden="true" />
+                  <span>
+                    {translating
+                      ? 'Menerjemahkan…'
+                      : isAnyAudioLoading
+                        ? 'Membuat Audio…'
+                        : 'Terjemahkan & Buat Audio'}
+                  </span>
+                </button>
+                <span className="muted-xs">
+                  Atau isi naskah tiap bahasa di bawah lalu unggah file .mp3 sendiri.
+                </span>
+              </div>
+
+              {statusMsg && (
+                <div className="alert-status" role="status" aria-live="polite">
+                  {statusMsg}
+                </div>
+              )}
+              {errorMsg && (
+                <div className="alert-danger" role="alert">
+                  {errorMsg}
+                </div>
+              )}
+            </div>
+
+            <div className="catalog-audio-section">
+              <div className="catalog-section-subhead">
+                <h3>Naskah &amp; Audio Aturan Pakai (4 Bahasa)</h3>
+                <p className="muted-sm">
+                  Periksa teks terjemahan dan dengarkan pratinjau audio sebelum menyimpan.
+                </p>
+              </div>
+
+              <div className="catalog-lang-grid">
+                {BAHASA_AKTIF.map((b) => {
+                  const s = langMap[b.kode];
+                  const previewSrc = s.uploadedPreviewUrl
+                    ? s.uploadedPreviewUrl
+                    : s.base64
+                      ? `data:audio/mpeg;base64,${s.base64}`
+                      : s.existingUrl || '';
+                  const isReady = Boolean(previewSrc) && !s.stale && !s.loading;
+
+                  return (
+                    <div
+                      key={b.kode}
+                      className={`catalog-lang-card ${isReady ? 'is-ready' : ''} ${
+                        s.stale ? 'is-stale' : ''
+                      }`}
+                    >
+                      <div className="catalog-lang-head">
+                        <strong>{b.label}</strong>
+                        <span className="mono muted-xs">
+                          {s.sizeBytes > 0
+                            ? formatBytes(s.sizeBytes)
+                            : isReady
+                              ? 'Audio siap'
+                              : `${b.kode}/${aturanId || 'A1'}.mp3`}
+                        </span>
+                      </div>
+
+                      <textarea
+                        rows={3}
+                        aria-label={`Naskah ${b.label}`}
+                        value={s.text}
+                        onChange={(e) => updateLangText(b.kode, e.target.value)}
+                        placeholder={`Tulis aturan pakai dalam ${b.label}…`}
+                        maxLength={420}
+                        disabled={translating || s.loading || saving}
+                      />
+
+                      {s.stale && (
+                        <p className="catalog-stale-note">
+                          Naskah berubah — buat ulang audio agar pengucapan tetap sesuai.
+                        </p>
+                      )}
+
+                      {previewSrc ? (
+                        <audio
+                          className="catalog-audio-player"
+                          controls
+                          preload="metadata"
+                          src={previewSrc}
+                          aria-label={`Pratinjau audio ${b.label}`}
+                        />
+                      ) : (
+                        <div className="catalog-audio-empty muted-xs">
+                          {s.loading ? 'Sedang menyiapkan audio…' : 'Belum ada file audio .mp3'}
+                        </div>
+                      )}
+
+                      {s.error && (
+                        <p className="catalog-lang-error" role="alert">
+                          {s.error}
+                        </p>
+                      )}
+
+                      <div className="lang-card-actions">
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-xs"
+                          onClick={() => generateSingleAudio(b.kode)}
+                          disabled={translating || s.loading || saving || !s.text.trim()}
+                        >
+                          <RefreshCw size={13} aria-hidden="true" />
+                          <span>
+                            {s.loading
+                              ? 'Membuat…'
+                              : s.base64
+                                ? 'Buat Ulang'
+                                : 'Buat Audio'}
+                          </span>
+                        </button>
+
+                        <label className="file-upload-btn">
+                          <Upload size={13} aria-hidden="true" />
+                          <span>{s.uploadedFile ? 'Ganti .mp3' : 'Unggah .mp3'}</span>
+                          <input
+                            type="file"
+                            accept=".mp3,audio/mpeg"
+                            onChange={(e) =>
+                              handleFileUpload(b.kode, e.target.files?.[0] ?? null)
+                            }
+                            disabled={saving}
+                          />
+                        </label>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+
             <div className="save-actions">
               <button
                 type="button"
                 className="btn btn-primary"
-                onClick={handleAutoTranslateAndGenerate}
-                disabled={isBusy}
+                disabled={!canSave}
+                onClick={handleSave}
               >
-                {translating
-                  ? 'Menyiapkan 4 Bahasa…'
-                  : isAnyAudioLoading
-                    ? 'Membuat Audio MP3…'
-                    : 'Terjemahkan & Buat Audio MP3'}
+                <Plus size={16} aria-hidden="true" />
+                <span>
+                  {saving
+                    ? 'Menyimpan…'
+                    : editingId
+                      ? 'Simpan Perubahan Aturan'
+                      : 'Simpan Aturan Pakai'}
+                </span>
               </button>
-              <span className="muted-xs">
-                Hasil terjemahan dan MP3 ditampilkan untuk Anda tinjau sebelum masuk ke database.
-              </span>
+              {!canSave && !isBusy && !hasDuplicateId && (
+                <span className="muted-xs">
+                  Lengkapi keempat naskah bahasa terlebih dahulu untuk menyimpan.
+                </span>
+              )}
             </div>
-          )}
-
-          {statusMsg && (
-            <div className="alert-status" role="status" aria-live="polite">
-              {statusMsg}
-            </div>
-          )}
-          {errorMsg && (
-            <div className="alert-danger" role="alert">
-              {errorMsg}
-            </div>
-          )}
-        </div>
-
-        {/* Tahap 2: Bahasa Indonesia, Jawa, Sunda, Madura & Audio MP3 */}
-        <div className="catalog-step-block">
-          <h3 className="catalog-step-title">
-            2. Teks &amp; Audio MP3 (Indonesia, Jawa, Sunda, Madura)
-          </h3>
-
-          <div className="catalog-lang-grid">
-            {BAHASA_AKTIF.map((b) => {
-              const s = langMap[b.kode];
-              const previewSrc = s.uploadedPreviewUrl
-                ? s.uploadedPreviewUrl
-                : s.base64
-                  ? `data:audio/mpeg;base64,${s.base64}`
-                  : s.existingUrl || '';
-              const isReady = Boolean(previewSrc) && !s.stale && !s.loading;
-
-              return (
-                <div
-                  key={b.kode}
-                  className={`catalog-lang-card ${isReady ? 'is-ready' : ''} ${s.stale ? 'is-stale' : ''}`}
-                >
-                  <div className="catalog-lang-head">
-                    <strong>{b.label}</strong>
-                    <span className="mono muted-xs">
-                      {b.kode}/{activeId || 'id'}.mp3
-                      {s.sizeBytes > 0 ? ` · ${formatBytes(s.sizeBytes)}` : ''}
-                    </span>
-                  </div>
-
-                  <textarea
-                    rows={3}
-                    aria-label={`Teks ${b.label}`}
-                    value={s.text}
-                    onChange={(e) => updateLangText(b.kode, e.target.value)}
-                    placeholder={`Teks ${b.label}…`}
-                    maxLength={420}
-                    disabled={translating || s.loading || saving}
-                  />
-
-                  {s.stale && (
-                    <p className="catalog-stale-note">
-                      Teks berubah — klik Buat Ulang Audio agar suara sesuai.
-                    </p>
-                  )}
-
-                  {previewSrc ? (
-                    <audio
-                      className="catalog-audio-player"
-                      controls
-                      preload="metadata"
-                      src={previewSrc}
-                      aria-label={`Pratinjau audio ${b.label}`}
-                    />
-                  ) : (
-                    <div className="catalog-audio-empty muted-xs">
-                      {s.loading ? 'Membuat audio MP3…' : 'Belum ada file MP3.'}
-                    </div>
-                  )}
-
-                  {s.error && (
-                    <p className="catalog-lang-error" role="alert">
-                      {s.error}
-                    </p>
-                  )}
-
-                  {entryMode === 'otomatis' ? (
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-xs"
-                      onClick={() => generateSingleAudio(b.kode)}
-                      disabled={translating || s.loading || saving || !s.text.trim()}
-                    >
-                      {s.loading
-                        ? 'Membuat MP3…'
-                        : s.base64
-                          ? 'Buat Ulang Audio'
-                          : 'Buat Audio MP3'}
-                    </button>
-                  ) : (
-                    <label className="file-upload-btn">
-                      <span>{s.uploadedFile ? `Ganti: ${s.uploadedFile.name}` : 'Unggah File .mp3'}</span>
-                      <input
-                        type="file"
-                        accept=".mp3,audio/mpeg"
-                        onChange={(e) =>
-                          handleManualFileChange(b.kode, e.target.files?.[0] ?? null)
-                        }
-                        disabled={saving}
-                      />
-                    </label>
-                  )}
-                </div>
-              );
-            })}
           </div>
-        </div>
-
-        {/* Tahap 3: Verifikasi & Simpan */}
-        <div className="catalog-step-block">
-          <h3 className="catalog-step-title">3. Verifikasi &amp; Simpan ke PostgreSQL Supabase</h3>
-
-          <label className="verify-checkbox">
-            <input
-              type="checkbox"
-              checked={verifiedReviewed}
-              onChange={(e) => setVerifiedReviewed(e.target.checked)}
-              disabled={isBusy}
-            />
-            <span>
-              Data {formKind === 'obat' ? 'obat' : 'aturan pakai'}, teks 4 bahasa, dan audio sudah
-              saya periksa sebelum disimpan.
-            </span>
-          </label>
-
-          <div className="save-actions">
-            <button
-              type="button"
-              className="btn btn-primary"
-              disabled={!canSave}
-              onClick={handleSave}
-            >
-              {saving
-                ? 'Menyimpan…'
-                : editingId
-                  ? 'Simpan Perubahan'
-                  : formKind === 'obat'
-                    ? 'Simpan Obat Baru'
-                    : 'Simpan Aturan Baru'}
-            </button>
-            {editingId && (
-              <button
-                type="button"
-                className="btn btn-outline"
-                disabled={isBusy}
-                onClick={() => resetForm(formKind)}
-              >
-                Batal Edit
-              </button>
-            )}
-          </div>
-        </div>
+        )}
       </section>
 
-      {/* Filter Pencarian Katalog (disimpan di localStorage) */}
-      <div className="catalog-search-bar">
-        <div className="field">
-          <label htmlFor="catalog-search">Cari Obat atau Aturan Pakai</label>
-          <input
-            id="catalog-search"
-            type="search"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Cari kode, nama obat, dosis, atau frekuensi…"
-          />
-        </div>
-      </div>
-
-      {tableNotice && (
-        <div className="alert-ok" role="status">
-          {tableNotice}
-        </div>
-      )}
-      {tableError && (
-        <div className="alert-danger" role="alert">
-          {tableError}
-        </div>
-      )}
-
-      {/* Tabel CRUD Obat */}
-      <section className="card" aria-labelledby="catalog-obat-list-title">
-        <div className="panel-title-row">
+      {/* Tabel Data */}
+      <section
+        className="card ws-card"
+        aria-labelledby={mode === 'obat' ? 'catalog-obat-list-title' : 'catalog-aturan-list-title'}
+      >
+        <div className="table-toolbar">
           <div>
-            <h2 id="catalog-obat-list-title">
-              Daftar Obat Terdaftar ({filteredObat.length})
+            <h2 id={mode === 'obat' ? 'catalog-obat-list-title' : 'catalog-aturan-list-title'}>
+              {mode === 'obat'
+                ? `Daftar Obat (${filteredObat.length})`
+                : `Daftar Aturan Pakai (${filteredAturan.length})`}
             </h2>
             <p className="muted-sm">
-              Cakupan purwarupa: 10–15 jenis obat umum dan penyakit kronis di fasilitas layanan
-              primer.
+              {mode === 'obat'
+                ? 'Obat yang berstatus Aktif dapat dipilih saat mencetak stiker QR.'
+                : 'Setiap aturan pakai dapat dilengkapi audio untuk empat bahasa.'}
             </p>
           </div>
-        </div>
-        <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Kode</th>
-                <th>Nama Obat</th>
-                <th>Dosis &amp; Bentuk</th>
-                <th>Audio</th>
-                <th>Status</th>
-                <th className="text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredObat.length === 0 ? (
-                <tr>
-                  <td colSpan={6} className="muted-sm">
-                    Belum ada data obat yang cocok.
-                  </td>
-                </tr>
-              ) : (
-                filteredObat.map((o) => (
-                  <tr key={o.id}>
-                    <td className="mono">{o.id}</td>
-                    <td>
-                      <strong>{o.nama}</strong>
-                    </td>
-                    <td>
-                      {o.dosis} · {o.bentuk}
-                    </td>
-                    <td>
-                      <span className={hasCloudAudio(o) ? 'status-ok' : 'status-off'}>
-                        {hasCloudAudio(o) ? 'MP3 Storage' : 'Lokal/Belum'}
-                      </span>
-                    </td>
-                    <td>
-                      <span className={o.aktif ? 'status-ok' : 'status-off'}>
-                        {o.aktif ? 'Aktif' : 'Nonaktif'}
-                      </span>
-                    </td>
-                    <td className="text-right row-actions">
-                      <button
-                        type="button"
-                        className="btn-link-inline"
-                        onClick={() => handleStartEditObat(o)}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-link-inline"
-                        onClick={() => handleToggleObat(o)}
-                      >
-                        {o.aktif ? 'Nonaktifkan' : 'Aktifkan'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-link-inline btn-link-danger"
-                        onClick={() => handleDeleteObat(o)}
-                      >
-                        Hapus
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
 
-      {/* Tabel CRUD Aturan Pakai */}
-      <section className="card" aria-labelledby="catalog-aturan-list-title">
-        <h2 id="catalog-aturan-list-title">Daftar Aturan Pakai ({filteredAturan.length})</h2>
+          <div className="search-input-wrap">
+            <Search size={16} aria-hidden="true" />
+            <input
+              type="search"
+              aria-label={mode === 'obat' ? 'Cari obat' : 'Cari aturan pakai'}
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder={mode === 'obat' ? 'Cari kode atau nama obat…' : 'Cari kode atau aturan…'}
+            />
+          </div>
+        </div>
+
         <div className="table-wrap">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>Kode</th>
-                <th>Paket</th>
-                <th>Aturan Bahasa Indonesia</th>
-                <th>Audio</th>
-                <th>Status</th>
-                <th className="text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody>
-              {filteredAturan.length === 0 ? (
+          {mode === 'obat' ? (
+            <table className="data-table">
+              <thead>
                 <tr>
-                  <td colSpan={6} className="muted-sm">
-                    Belum ada data aturan pakai yang cocok.
-                  </td>
+                  <th>Kode</th>
+                  <th>Nama Obat</th>
+                  <th>Dosis &amp; Bentuk</th>
+                  <th>Status</th>
+                  <th className="text-right">Aksi</th>
                 </tr>
-              ) : (
-                filteredAturan.map((a) => (
-                  <tr key={a.id}>
-                    <td className="mono">{a.id}</td>
-                    <td>
-                      {a.frekuensi} · {a.waktu_makan}
-                    </td>
-                    <td>{a.teks_id}</td>
-                    <td>
-                      <span className={hasCloudAudio(a) ? 'status-ok' : 'status-off'}>
-                        {hasCloudAudio(a) ? 'MP3 Storage' : 'Lokal/Belum'}
-                      </span>
-                    </td>
-                    <td>
-                      <span className={a.aktif !== false ? 'status-ok' : 'status-off'}>
-                        {a.aktif !== false ? 'Aktif' : 'Nonaktif'}
-                      </span>
-                    </td>
-                    <td className="text-right row-actions">
-                      <button
-                        type="button"
-                        className="btn-link-inline"
-                        onClick={() => handleStartEditAturan(a)}
-                      >
-                        Edit
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-link-inline"
-                        onClick={() => handleToggleAturan(a)}
-                      >
-                        {a.aktif !== false ? 'Nonaktifkan' : 'Aktifkan'}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-link-inline btn-link-danger"
-                        onClick={() => handleDeleteAturan(a)}
-                      >
-                        Hapus
-                      </button>
+              </thead>
+              <tbody>
+                {filteredObat.length === 0 ? (
+                  <tr>
+                    <td colSpan={5} className="muted-sm empty-cell">
+                      Belum ada data obat yang sesuai pencarian.
                     </td>
                   </tr>
-                ))
-              )}
-            </tbody>
-          </table>
+                ) : (
+                  filteredObat.map((o) => (
+                    <tr key={o.id}>
+                      <td className="mono">{o.id}</td>
+                      <td>
+                        <strong>{o.nama}</strong>
+                      </td>
+                      <td>
+                        {o.dosis} · {o.bentuk}
+                      </td>
+                      <td>
+                        <span className={o.aktif ? 'status-ok' : 'status-off'}>
+                          {o.aktif ? 'Aktif' : 'Nonaktif'}
+                        </span>
+                      </td>
+                      <td className="text-right row-actions">
+                        <button
+                          type="button"
+                          className="btn-link-inline"
+                          onClick={() => handleStartEditObat(o)}
+                        >
+                          Ubah
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-link-inline"
+                          onClick={() => handleToggleObat(o)}
+                        >
+                          {o.aktif ? 'Nonaktifkan' : 'Aktifkan'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-link-inline btn-link-danger"
+                          onClick={() => handleDeleteObat(o)}
+                        >
+                          Hapus
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          ) : (
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Kode</th>
+                  <th>Paket</th>
+                  <th>Kalimat Bahasa Indonesia</th>
+                  <th>Audio</th>
+                  <th>Status</th>
+                  <th className="text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody>
+                {filteredAturan.length === 0 ? (
+                  <tr>
+                    <td colSpan={6} className="muted-sm empty-cell">
+                      Belum ada data aturan pakai yang sesuai pencarian.
+                    </td>
+                  </tr>
+                ) : (
+                  filteredAturan.map((a) => (
+                    <tr key={a.id}>
+                      <td className="mono">{a.id}</td>
+                      <td className="nowrap">
+                        {a.frekuensi} · {a.waktu_makan}
+                      </td>
+                      <td>{a.teks_id}</td>
+                      <td className="nowrap">
+                        <span className={hasUploadedAudio(a) ? 'status-ok' : 'status-neutral'}>
+                          {hasUploadedAudio(a) ? 'Tersedia' : 'Bawaan'}
+                        </span>
+                      </td>
+                      <td>
+                        <span className={a.aktif !== false ? 'status-ok' : 'status-off'}>
+                          {a.aktif !== false ? 'Aktif' : 'Nonaktif'}
+                        </span>
+                      </td>
+                      <td className="text-right row-actions">
+                        <button
+                          type="button"
+                          className="btn-link-inline"
+                          onClick={() => handleStartEditAturan(a)}
+                        >
+                          Ubah
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-link-inline"
+                          onClick={() => handleToggleAturan(a)}
+                        >
+                          {a.aktif !== false ? 'Nonaktifkan' : 'Aktifkan'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-link-inline btn-link-danger"
+                          onClick={() => handleDeleteAturan(a)}
+                        >
+                          Hapus
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          )}
         </div>
       </section>
     </div>

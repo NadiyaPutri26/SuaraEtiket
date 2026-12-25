@@ -1,14 +1,20 @@
-import { isBahasaKode, type BahasaKode } from '../types';
+import { isBahasaKode, type AppSettings, type BahasaKode } from '../types';
 
 export type CookieConsentValue = 'accepted' | 'essential';
 
 const CONSENT_COOKIE = 'suaraetiket_consent';
 const PREF_LANG_COOKIE = 'suaraetiket_pref_lang';
 
-// Hanya state UI non-sensitif yang disimpan di localStorage (bukan kredensial atau data pasien)
-const LS_ACTIVE_TAB = 'suaraetiket_ui_tab';
 const LS_CATALOG_FILTER = 'suaraetiket_ui_catalog_filter';
 const LS_DRAFT_OBAT = 'suaraetiket_ui_draft_obat';
+const LS_SETTINGS = 'suaraetiket_ui_settings';
+
+export const DEFAULT_APP_SETTINGS: AppSettings = {
+  defaultBahasa: 'jv',
+  textSize: 'normal',
+  toastsEnabled: true,
+  showTicketCodeOnSticker: true,
+};
 
 function getCookie(name: string): string | null {
   if (typeof document === 'undefined') return null;
@@ -30,17 +36,8 @@ export function getCookieConsent(): CookieConsentValue | null {
   return null;
 }
 
-export async function saveCookieConsent(consent: CookieConsentValue): Promise<void> {
+export function saveCookieConsent(consent: CookieConsentValue): void {
   setCookie(CONSENT_COOKIE, consent, 180);
-  try {
-    await fetch('/api/preferences/cookie', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ consent }),
-    });
-  } catch {
-    // Tetap gunakan cookie browser bila server sementara tidak terjangkau
-  }
 }
 
 export function getPreferredLanguageCookie(): BahasaKode | null {
@@ -48,34 +45,50 @@ export function getPreferredLanguageCookie(): BahasaKode | null {
   return isBahasaKode(val) ? val : null;
 }
 
-export async function savePreferredLanguageCookie(bahasa: BahasaKode): Promise<void> {
+export function savePreferredLanguageCookie(bahasa: BahasaKode): void {
   if (getCookieConsent() === 'essential') return;
   setCookie(PREF_LANG_COOKIE, bahasa, 30);
+}
+
+export function readAppSettings(): AppSettings {
   try {
-    await fetch('/api/preferences/cookie', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ prefLang: bahasa }),
-    });
+    const raw = localStorage.getItem(LS_SETTINGS);
+    if (!raw) {
+      const cookieLang = getPreferredLanguageCookie();
+      return {
+        ...DEFAULT_APP_SETTINGS,
+        defaultBahasa: cookieLang ?? DEFAULT_APP_SETTINGS.defaultBahasa,
+      };
+    }
+    const parsed = JSON.parse(raw) as Partial<AppSettings>;
+    return {
+      defaultBahasa: isBahasaKode(parsed.defaultBahasa)
+        ? parsed.defaultBahasa
+        : getPreferredLanguageCookie() ?? 'jv',
+      textSize: parsed.textSize === 'large' ? 'large' : 'normal',
+      toastsEnabled: parsed.toastsEnabled !== false,
+      showTicketCodeOnSticker: parsed.showTicketCodeOnSticker !== false,
+    };
   } catch {
-    // Abaikan gangguan jaringan sementara untuk preferensi ringan
+    return DEFAULT_APP_SETTINGS;
   }
 }
 
-export function readStoredTab(): 'etiket' | 'katalog' {
+export function writeAppSettings(settings: AppSettings): void {
   try {
-    const raw = localStorage.getItem(LS_ACTIVE_TAB);
-    return raw === 'katalog' ? 'katalog' : 'etiket';
+    localStorage.setItem(LS_SETTINGS, JSON.stringify(settings));
+    savePreferredLanguageCookie(settings.defaultBahasa);
+    if (typeof document !== 'undefined') {
+      document.documentElement.dataset.textSize = settings.textSize;
+    }
   } catch {
-    return 'etiket';
+    // Abaikan jika penyimpanan browser dibatasi
   }
 }
 
-export function writeStoredTab(tab: 'etiket' | 'katalog'): void {
-  try {
-    localStorage.setItem(LS_ACTIVE_TAB, tab);
-  } catch {
-    // Abaikan jika browser membatasi penyimpanan lokal
+export function applyTextSizePreference(textSize: 'normal' | 'large'): void {
+  if (typeof document !== 'undefined') {
+    document.documentElement.dataset.textSize = textSize;
   }
 }
 
@@ -131,7 +144,6 @@ export function clearNonEssentialUiStorage(): void {
   try {
     localStorage.removeItem(LS_DRAFT_OBAT);
     localStorage.removeItem(LS_CATALOG_FILTER);
-    localStorage.removeItem(LS_ACTIVE_TAB);
   } catch {
     // Abaikan
   }

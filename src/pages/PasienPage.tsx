@@ -18,7 +18,7 @@ interface PasienPageProps {
 }
 
 const FALLBACK_AUDIO_MSG =
-  'Audio belum tersedia atau gagal dimuat. Baca teks aturan pakai di bawah atau tanyakan ke apoteker.';
+  'Audio aturan pakai belum tersedia atau gagal dimuat. Baca teks aturan pakai di bawah atau tanyakan ke apoteker.';
 const INVALID_TOKEN_MSG =
   'Etiket tidak ditemukan atau sudah dinonaktifkan. Silakan tanyakan ke apoteker.';
 
@@ -32,7 +32,6 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
 
   const [playState, setPlayState] = useState<AudioPlayState>('idle');
   const [statusMsg, setStatusMsg] = useState('');
-  const [failedPath, setFailedPath] = useState('');
   const [shareMsg, setShareMsg] = useState('');
 
   const audioCtrlRef = useRef(createChainedAudioController());
@@ -46,7 +45,6 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
     audioCtrlRef.current.stop();
     setPlayState('idle');
     setStatusMsg('');
-    setFailedPath('');
     setInvalidToken(false);
     setTokenInput(token);
 
@@ -98,28 +96,22 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
     }
   }
 
-  // TANPA autoplay: wajib dipicu klik tombol "Putar" oleh pengguna
+  // TANPA autoplay: hanya memutar audio aturan pakai saat tombol "Putar" ditekan
   function handlePlay() {
-    if (!obat || !aturan || invalidToken) return;
+    if (!aturan || invalidToken) return;
     setStatusMsg('');
-    setFailedPath('');
 
-    const obatSrc = getItemAudioUrl(obat, bahasa);
     const aturanSrc = getItemAudioUrl(aturan, bahasa);
+    setPlayState('aturan');
+    setStatusMsg(`Memutar aturan pakai (${BAHASA_LABEL[bahasa]})…`);
 
-    audioCtrlRef.current.playSequence(obatSrc, aturanSrc, {
-      onStage: (stage) => {
-        setPlayState(stage);
-        if (stage === 'obat') {
-          setStatusMsg(`Memutar nama obat: ${obat.nama}`);
-        } else if (stage === 'aturan') {
-          setStatusMsg('Memutar aturan pakai…');
-        } else if (stage === 'done') {
-          setStatusMsg('Selesai diputar. Tekan Ulangi bila ingin mendengarkan kembali.');
-        }
+    audioCtrlRef.current.playSingle(aturanSrc, {
+      onEnd: () => {
+        setPlayState('done');
+        setStatusMsg('Selesai diputar. Tekan Ulangi bila ingin mendengarkan kembali.');
       },
-      onError: (src) => {
-        setFailedPath(src);
+      onError: () => {
+        setPlayState('error');
         setStatusMsg(FALLBACK_AUDIO_MSG);
       },
     });
@@ -212,7 +204,7 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
 
   const waktuAktif = parseWaktuList(aturan);
   const regionalText = getAturanText(aturan, bahasa);
-  const isPlaying = playState === 'obat' || playState === 'aturan';
+  const isPlaying = playState === 'aturan';
 
   return (
     <main className="patient-page" id="konten-utama">
@@ -247,13 +239,12 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
           </div>
         </div>
 
-        {/* Tanpa autoplay: dipicu klik pengguna */}
         <button
           type="button"
           className="btn-giant-play"
           onClick={handlePlay}
           aria-live="polite"
-          aria-label={`Putar instruksi audio ${obat.nama} ${obat.dosis} dalam ${BAHASA_LABEL[bahasa]}`}
+          aria-label={`Putar aturan pakai ${obat.nama} ${obat.dosis} dalam ${BAHASA_LABEL[bahasa]}`}
         >
           <svg
             className="play-btn-icon"
@@ -263,13 +254,7 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
           >
             <path d="M8 5.14v13.72a1 1 0 0 0 1.53.85l10.8-6.86a1 1 0 0 0 0-1.7L9.53 4.29A1 1 0 0 0 8 5.14Z" />
           </svg>
-          <span>
-            {playState === 'obat'
-              ? 'Memutar nama obat…'
-              : playState === 'aturan'
-                ? 'Memutar aturan minum…'
-                : 'Putar'}
-          </span>
+          <span>{isPlaying ? 'Memutar aturan minum…' : 'Putar'}</span>
         </button>
 
         <div className="patient-secondary-actions">
@@ -288,7 +273,6 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
         {playState === 'error' ? (
           <div className="alert-danger patient-alert" role="alert">
             <p>{statusMsg || FALLBACK_AUDIO_MSG}</p>
-            {failedPath && <p className="mono muted-xs">File gagal dimuat: {failedPath}</p>}
           </div>
         ) : (
           statusMsg && (

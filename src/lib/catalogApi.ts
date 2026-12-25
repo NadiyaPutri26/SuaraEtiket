@@ -35,8 +35,15 @@ async function parseJsonOrError<T>(response: Response): Promise<T> {
     try {
       data = JSON.parse(text) as Record<string, unknown>;
     } catch {
+      if (response.status === 404) {
+        throw new Error(
+          'Layanan otomatis belum tersedia di alamat ini (404). Anda tetap dapat mengisi terjemahan dan mengunggah file .mp3 secara manual.'
+        );
+      }
       throw new Error(
-        response.ok ? 'Respons server tidak valid.' : `Permintaan gagal (${response.status}).`
+        response.ok
+          ? 'Respons server tidak dapat dibaca.'
+          : `Permintaan gagal (${response.status}). Silakan coba lagi atau unggah file .mp3 secara manual.`
       );
     }
   }
@@ -45,24 +52,22 @@ async function parseJsonOrError<T>(response: Response): Promise<T> {
     const msg =
       typeof data.error === 'string' && data.error.trim()
         ? data.error.trim()
-        : `Permintaan gagal (${response.status}).`;
+        : response.status === 404
+          ? 'Layanan otomatis belum ditemukan (404). Pastikan server sudah terbaru atau unggah file .mp3 secara manual.'
+          : `Permintaan gagal (${response.status}).`;
     throw new Error(msg);
   }
 
   return data as T;
 }
 
-export async function translateCatalogText(
-  payload:
-    | { kind: 'obat'; nama: string; dosis: string; bentuk: string; pelafalan?: string }
-    | {
-        kind: 'aturan';
-        teks_id: string;
-        frekuensi: string;
-        waktu_makan: WaktuMakan;
-        catatan?: string;
-      }
-): Promise<TranslationResult> {
+export async function translateCatalogText(payload: {
+  kind: 'aturan';
+  teks_id: string;
+  frekuensi: string;
+  waktu_makan: WaktuMakan;
+  catatan?: string;
+}): Promise<TranslationResult> {
   const headers = await buildAuthHeaders();
   const res = await fetch('/api/catalog/translate', {
     method: 'POST',

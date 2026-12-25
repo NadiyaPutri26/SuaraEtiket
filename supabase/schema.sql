@@ -8,11 +8,20 @@ create extension if not exists pgcrypto;
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   nama_apoteker text not null default '',
+  nama_instansi text not null default '',
+  alamat_instansi text not null default '',
+  telepon_instansi text not null default '',
+  nomor_sipa text not null default '',
   email text not null default '',
   peran text not null default 'apoteker' check (peran in ('apoteker', 'admin')),
   updated_at timestamptz not null default now(),
   created_at timestamptz not null default now()
 );
+
+alter table public.profiles add column if not exists nama_instansi text not null default '';
+alter table public.profiles add column if not exists alamat_instansi text not null default '';
+alter table public.profiles add column if not exists telepon_instansi text not null default '';
+alter table public.profiles add column if not exists nomor_sipa text not null default '';
 
 create or replace function public.handle_new_user()
 returns trigger
@@ -21,7 +30,7 @@ security definer
 set search_path = public
 as $$
 begin
-  insert into public.profiles (id, nama_apoteker, email, peran)
+  insert into public.profiles (id, nama_apoteker, nama_instansi, email, peran)
   values (
     new.id,
     coalesce(
@@ -30,6 +39,7 @@ begin
       new.raw_user_meta_data ->> 'name',
       split_part(coalesce(new.email, ''), '@', 1)
     ),
+    coalesce(new.raw_user_meta_data ->> 'nama_instansi', ''),
     coalesce(new.email, ''),
     'apoteker'
   )
@@ -38,6 +48,10 @@ begin
         nama_apoteker = case
           when public.profiles.nama_apoteker = '' then excluded.nama_apoteker
           else public.profiles.nama_apoteker
+        end,
+        nama_instansi = case
+          when public.profiles.nama_instansi = '' then excluded.nama_instansi
+          else public.profiles.nama_instansi
         end,
         updated_at = now();
   return new;
@@ -125,12 +139,26 @@ alter table public.etiket add constraint etiket_bahasa_check check (bahasa in ('
 create index if not exists idx_etiket_dibuat_oleh on public.etiket(dibuat_oleh, created_at desc);
 create index if not exists idx_etiket_aktif on public.etiket(aktif) where aktif = true;
 
+-- 6. Tabel notifikasi (riwayat aktivitas per akun apoteker)
+create table if not exists public.notifikasi (
+  id uuid primary key default gen_random_uuid(),
+  user_id uuid not null references auth.users(id) on delete cascade,
+  judul text not null,
+  pesan text not null,
+  kategori text not null default 'sistem' check (kategori in ('obat', 'aturan', 'etiket', 'profil', 'pengaturan', 'sistem')),
+  dibaca boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists idx_notifikasi_user_created on public.notifikasi(user_id, created_at desc);
+
 -- Aktifkan Row Level Security (RLS)
 alter table public.profiles enable row level security;
 alter table public.faskes enable row level security;
 alter table public.obat enable row level security;
 alter table public.aturan_pakai enable row level security;
 alter table public.etiket enable row level security;
+alter table public.notifikasi enable row level security;
 
 -- Kebijakan profiles: hanya pemilik akun yang dapat membaca/memperbarui profil sendiri
 drop policy if exists "Apoteker baca profil sendiri" on public.profiles;
@@ -139,12 +167,44 @@ create policy "Apoteker baca profil sendiri"
   to authenticated
   using (id = auth.uid());
 
+drop policy if exists "Apoteker insert profil sendiri" on public.profiles;
+create policy "Apoteker insert profil sendiri"
+  on public.profiles for insert
+  to authenticated
+  with check (id = auth.uid());
+
 drop policy if exists "Apoteker update profil sendiri" on public.profiles;
 create policy "Apoteker update profil sendiri"
   on public.profiles for update
   to authenticated
   using (id = auth.uid())
   with check (id = auth.uid());
+
+-- Kebijakan notifikasi: hanya pemilik akun yang dapat mengakses riwayat notifikasinya sendiri
+drop policy if exists "Apoteker baca notifikasi sendiri" on public.notifikasi;
+create policy "Apoteker baca notifikasi sendiri"
+  on public.notifikasi for select
+  to authenticated
+  using (user_id = auth.uid());
+
+drop policy if exists "Apoteker tambah notifikasi sendiri" on public.notifikasi;
+create policy "Apoteker tambah notifikasi sendiri"
+  on public.notifikasi for insert
+  to authenticated
+  with check (user_id = auth.uid());
+
+drop policy if exists "Apoteker update notifikasi sendiri" on public.notifikasi;
+create policy "Apoteker update notifikasi sendiri"
+  on public.notifikasi for update
+  to authenticated
+  using (user_id = auth.uid())
+  with check (user_id = auth.uid());
+
+drop policy if exists "Apoteker hapus notifikasi sendiri" on public.notifikasi;
+create policy "Apoteker hapus notifikasi sendiri"
+  on public.notifikasi for delete
+  to authenticated
+  using (user_id = auth.uid());
 
 -- Kebijakan faskes
 drop policy if exists "Publik baca faskes" on public.faskes;
@@ -286,10 +346,42 @@ create policy "Apoteker perbarui audio MP3"
     and (storage.foldername(name))[1] in ('id', 'jv', 'su', 'mad')
   );
 
--- Seed Awal (hanya diisi jika tabel masih kosong)
-insert into public.faskes (id, nama, kode_faskes) values
-  ('FSK-01', 'Fasilitas Kesehatan SuaraEtiket', 'PKM-SE-01')
-on conflict (id) do nothing;
+-- Seed Awal faskes (aman untuk kolom id bertipe uuid maupun text)
+do $$
+declare
+  v_id_type text;
+begin
+  select data_type
+    into v_id_type
+  from information_schema.columns
+  where table_schema = 'public'
+    and table_name = 'faskes'
+    and column_name = 'id';
+
+  if v_id_type = 'uuid' then
+    if not exists (select 1 from public.faskes) then
+      insert into public.faskes (id, nama, kode_faskes)
+      values (gen_random_uuid(), 'Fasilitas Kesehatan SuaraEtiket', 'SE-01')
+      on conflict do nothing;
+    end if;
+  else
+    insert into public.faskes (id, nama, kode_faskes)
+    values ('FSK-01', 'Fasilitas Kesehatan SuaraEtiket', 'SE-01')
+    on conflict do nothing;
+  end if;
+end $$;
+
+-- Bersihkan label lama jika sebelumnya memakai nama instansi contoh
+update public.faskes
+set nama = 'Fasilitas Kesehatan SuaraEtiket',
+    kode_faskes = case
+      when exists (
+        select 1 from public.faskes f2
+        where f2.kode_faskes = 'SE-01' and f2.id <> public.faskes.id
+      ) then kode_faskes
+      else 'SE-01'
+    end
+where nama ilike '%Janti%' or nama ilike '%BREXIT%';
 
 insert into public.obat (id, nama, dosis, bentuk, aktif) values
   -- Obat umum (layanan primer)
@@ -310,6 +402,46 @@ insert into public.obat (id, nama, dosis, bentuk, aktif) values
   ('14', 'Salbutamol', '4 mg', 'Tablet', true),
   ('15', 'Allopurinol', '100 mg', 'Tablet', true)
 on conflict (id) do nothing;
+
+-- Ubah kolom frekuensi dari angka (integer) ke teks ('3x1', '2x1', '1x1') bila berasal dari skema lama
+do $$
+declare
+  v_freq_type text;
+  v_con record;
+begin
+  select data_type
+    into v_freq_type
+  from information_schema.columns
+  where table_schema = 'public'
+    and table_name = 'aturan_pakai'
+    and column_name = 'frekuensi';
+
+  if v_freq_type in ('integer', 'smallint', 'bigint', 'numeric') then
+    -- Hapus CHECK constraint lama (mis. frekuensi >= 1) agar tidak bentrok saat diubah ke text
+    for v_con in
+      select c.conname
+      from pg_constraint c
+      join pg_class t on t.oid = c.conrelid
+      join pg_namespace n on n.oid = t.relnamespace
+      where n.nspname = 'public'
+        and t.relname = 'aturan_pakai'
+        and c.contype = 'c'
+        and pg_get_constraintdef(c.oid) ilike '%frekuensi%'
+    loop
+      execute format('alter table public.aturan_pakai drop constraint if exists %I', v_con.conname);
+    end loop;
+
+    alter table public.aturan_pakai
+      alter column frekuensi drop default;
+
+    alter table public.aturan_pakai
+      alter column frekuensi type text
+      using case
+        when frekuensi::text ~ '^\d+$' then frekuensi::text || 'x1'
+        else frekuensi::text
+      end;
+  end if;
+end $$;
 
 insert into public.aturan_pakai (id, teks_id, teks_jv, teks_su, teks_mad, frekuensi, waktu_makan, catatan, aktif) values
   (

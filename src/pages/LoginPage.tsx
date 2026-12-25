@@ -38,6 +38,7 @@ function GoogleIcon() {
 export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPageProps) {
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
   const [namaApoteker, setNamaApoteker] = useState('');
+  const [namaInstansi, setNamaInstansi] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
@@ -61,6 +62,20 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
     setShowResend(false);
 
     const cleanEmail = email.trim();
+    const cleanApoteker = namaApoteker.trim();
+    const cleanInstansi = namaInstansi.trim();
+
+    if (mode === 'register') {
+      if (!cleanApoteker) {
+        setErrorMsg('Nama lengkap apoteker wajib diisi.');
+        return;
+      }
+      if (!cleanInstansi) {
+        setErrorMsg('Nama apotek atau instansi wajib diisi.');
+        return;
+      }
+    }
+
     if (!cleanEmail || !password) {
       setErrorMsg('Email dan kata sandi wajib diisi.');
       return;
@@ -77,10 +92,10 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
         await signInPharmacist(cleanEmail, password);
         onLoginSuccess();
       } else {
-        const result = await signUpPharmacist(cleanEmail, password, namaApoteker);
+        const result = await signUpPharmacist(cleanEmail, password, cleanApoteker, cleanInstansi);
         if (result.needsEmailConfirmation) {
           setSuccessMsg(
-            'Pendaftaran berhasil. Silakan cek email Anda (termasuk folder spam) untuk konfirmasi akun sebelum masuk.'
+            'Pendaftaran berhasil. Silakan cek kotak masuk atau folder spam email Anda untuk mengonfirmasi akun sebelum masuk.'
           );
           setMode('login');
           setShowResend(true);
@@ -139,7 +154,7 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
     } catch (err) {
       setGoogleLoading(false);
       setErrorMsg(
-        err instanceof Error ? err.message : 'Gagal menghubungkan akun Google melalui Supabase.'
+        err instanceof Error ? err.message : 'Gagal menghubungkan akun Google. Coba lagi.'
       );
     }
   }
@@ -153,11 +168,11 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
           </a>
 
           <h1 id="login-heading">
-            Workspace Apoteker <span className="accent-orange">SuaraEtiket</span>
+            Ruang Kerja Apoteker <span className="accent-orange">SuaraEtiket</span>
           </h1>
           <p className="lead-text">
-            Kelola katalog obat 4 bahasa, verifikasi audio Indonesia, Jawa, Sunda, dan Madura, lalu
-            cetak stiker QR 50×30 mm langsung dari database Supabase.
+            Atur daftar obat, susun aturan pakai dalam empat bahasa, dengarkan verifikasi audio, dan
+            cetak stiker QR 50×30 mm untuk pasien Anda.
           </p>
 
           <p className="muted-sm">
@@ -197,15 +212,15 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
             </h2>
             <p className="muted-sm">
               {mode === 'login'
-                ? 'Masuk memakai email terdaftar atau akun Google Anda.'
-                : 'Daftar memakai email aktif atau langsung dengan akun Google.'}
+                ? 'Masuk memakai email terdaftar atau akun Google.'
+                : 'Lengkapi nama apoteker dan asal apotek atau instansi Anda.'}
             </p>
           </div>
 
           {!isSupabaseConfigured && (
             <div className="alert-danger" role="alert">
-              Koneksi Supabase belum terpasang. Atur <code>VITE_SUPABASE_URL</code> dan{' '}
-              <code>VITE_SUPABASE_ANON_KEY</code> terlebih dahulu sebelum menjalankan aplikasi.
+              Koneksi layanan belum dikonfigurasi. Hubungi tim pengembang atau periksa pengaturan
+              server aplikasi.
             </div>
           )}
 
@@ -220,6 +235,10 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
               {googleLoading ? 'Mengalihkan ke Google…' : 'Lanjutkan dengan Google'}
             </span>
           </button>
+          <p className="google-hint muted-xs">
+            Baru pertama kali masuk lewat Google? Nama apotek/instansi akan diminta satu kali
+            sebelum masuk ke ruang kerja.
+          </p>
 
           <div className="divider-line" aria-hidden="true">
             <span>atau gunakan email</span>
@@ -227,18 +246,35 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
 
           <form onSubmit={handleSubmit} className="stack-md" noValidate>
             {mode === 'register' && (
-              <div className="field">
-                <label htmlFor="reg-nama">Nama Apoteker / Faskes</label>
-                <input
-                  id="reg-nama"
-                  type="text"
-                  autoComplete="name"
-                  placeholder="Contoh: apt. Ratna Dewi"
-                  value={namaApoteker}
-                  onChange={(e) => setNamaApoteker(e.target.value)}
-                  disabled={loading || googleLoading || !isSupabaseConfigured}
-                />
-              </div>
+              <>
+                <div className="field">
+                  <label htmlFor="reg-nama">Nama Apoteker</label>
+                  <input
+                    id="reg-nama"
+                    type="text"
+                    autoComplete="name"
+                    placeholder="Contoh: apt. Ratna Dewi"
+                    value={namaApoteker}
+                    onChange={(e) => setNamaApoteker(e.target.value)}
+                    disabled={loading || googleLoading || !isSupabaseConfigured}
+                    required
+                  />
+                </div>
+
+                <div className="field">
+                  <label htmlFor="reg-instansi">Nama Apotek / Instansi</label>
+                  <input
+                    id="reg-instansi"
+                    type="text"
+                    autoComplete="organization"
+                    placeholder="Contoh: Apotek Sehat Sentosa / Klinik Pratama"
+                    value={namaInstansi}
+                    onChange={(e) => setNamaInstansi(e.target.value)}
+                    disabled={loading || googleLoading || !isSupabaseConfigured}
+                    required
+                  />
+                </div>
+              </>
             )}
 
             <div className="field">
@@ -247,7 +283,7 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
                 id="login-email"
                 type="email"
                 autoComplete="email"
-                placeholder="apoteker@klinik.id"
+                placeholder="apoteker@apotekanda.id"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 disabled={loading || googleLoading || !isSupabaseConfigured}
@@ -297,7 +333,7 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
               className="btn btn-primary btn-block"
               disabled={loading || googleLoading || !isSupabaseConfigured}
             >
-              {loading ? 'Memproses…' : mode === 'login' ? 'Masuk' : 'Daftar'}
+              {loading ? 'Memproses…' : mode === 'login' ? 'Masuk' : 'Daftar Akun'}
             </button>
           </form>
         </section>

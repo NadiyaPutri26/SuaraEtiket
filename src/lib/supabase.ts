@@ -6,6 +6,8 @@ import {
   type Etiket,
   type EtiketDetail,
   type Faskes,
+  type NotifikasiItem,
+  type NotifikasiKategori,
   type Obat,
   type PharmacistProfile,
   type WaktuMakan,
@@ -34,9 +36,7 @@ export const supabase: SupabaseClient | null = isSupabaseConfigured
 
 function requireClient(): SupabaseClient {
   if (!supabase) {
-    throw new Error(
-      'Koneksi Supabase belum dikonfigurasi. Atur VITE_SUPABASE_URL dan VITE_SUPABASE_ANON_KEY terlebih dahulu.'
-    );
+    throw new Error('Koneksi layanan belum siap. Periksa konfigurasi aplikasi Anda.');
   }
   return supabase;
 }
@@ -55,7 +55,7 @@ export function generateRandomToken(): string {
     .join('');
 }
 
-// ---------- Autentikasi Supabase (Email & Google OAuth) ----------
+// ---------- Autentikasi (Email & Google OAuth) ----------
 export async function getCurrentSession(): Promise<Session | null> {
   if (!supabase) return null;
   const { data, error } = await supabase.auth.getSession();
@@ -69,7 +69,7 @@ export function formatAuthError(rawMessage: string): string {
     return 'Email belum dikonfirmasi. Silakan cek kotak masuk atau folder spam email Anda, lalu klik tautan konfirmasi sebelum masuk.';
   }
   if (lower.includes('unsupported provider') || lower.includes('provider is not enabled')) {
-    return 'Login Google belum diaktifkan pada proyek Supabase Anda (buka Supabase Dashboard → Authentication → Providers → Google).';
+    return 'Login Google belum diaktifkan pada proyek autentikasi Anda.';
   }
   if (lower.includes('invalid login credentials')) {
     return 'Email atau kata sandi tidak sesuai. Periksa kembali lalu coba lagi.';
@@ -80,6 +80,9 @@ export function formatAuthError(rawMessage: string): string {
   if (lower.includes('rate limit')) {
     return 'Terlalu banyak percobaan. Tunggu beberapa saat lalu coba kembali.';
   }
+  if (lower.includes('password should be at least')) {
+    return 'Kata sandi baru minimal 6 karakter.';
+  }
   return rawMessage;
 }
 
@@ -87,7 +90,7 @@ export async function signInPharmacist(email: string, password: string): Promise
   const client = requireClient();
   const { data, error } = await client.auth.signInWithPassword({ email, password });
   if (error || !data.session) {
-    throw new Error(formatAuthError(error?.message || 'Email atau kata sandi apoteker tidak sesuai.'));
+    throw new Error(formatAuthError(error?.message || 'Email atau kata sandi tidak sesuai.'));
   }
   return data.session;
 }
@@ -95,22 +98,22 @@ export async function signInPharmacist(email: string, password: string): Promise
 export async function signUpPharmacist(
   email: string,
   password: string,
-  namaApoteker?: string
+  namaApoteker: string,
+  namaInstansi: string
 ): Promise<{ session: Session | null; needsEmailConfirmation: boolean }> {
   const client = requireClient();
   const { data, error } = await client.auth.signUp({
     email,
     password,
-    options: namaApoteker?.trim()
-      ? {
-          data: {
-            nama_apoteker: namaApoteker.trim(),
-          },
-        }
-      : undefined,
+    options: {
+      data: {
+        nama_apoteker: namaApoteker.trim(),
+        nama_instansi: namaInstansi.trim(),
+      },
+    },
   });
   if (error) {
-    throw new Error(formatAuthError(error.message || 'Gagal mendaftarkan akun apoteker.'));
+    throw new Error(formatAuthError(error.message || 'Gagal mendaftarkan akun baru.'));
   }
   return {
     session: data.session,
@@ -142,33 +145,123 @@ export async function signInWithGoogleOAuth(): Promise<void> {
     },
   });
   if (error) {
-    throw new Error(
-      formatAuthError(
-        error.message ||
-          'Gagal membuka login Google. Pastikan provider Google sudah diaktifkan di Supabase Authentication.'
-      )
-    );
+    throw new Error(formatAuthError(error.message || 'Gagal membuka login Google.'));
   }
 }
 
-export async function signOutPharmacist(): Promise<void> {
+export async function signOutPharmacist(scope: 'local' | 'global' = 'local'): Promise<void> {
   if (!supabase) return;
-  await supabase.auth.signOut();
+  await supabase.auth.signOut({ scope });
+}
+
+export async function updateAccountPassword(newPassword: string): Promise<void> {
+  const client = requireClient();
+  const { error } = await client.auth.updateUser({ password: newPassword });
+  if (error) {
+    throw new Error(formatAuthError(error.message || 'Gagal memperbarui kata sandi.'));
+  }
 }
 
 export async function fetchPharmacistProfile(userId: string): Promise<PharmacistProfile | null> {
   if (!supabase) return null;
-  const { data, error } = await supabase
+
+  const fullRes = await supabase
+    .from('profiles')
+    .select(
+      'id, nama_apoteker, nama_instansi, alamat_instansi, telepon_instansi, nomor_sipa, email, peran, created_at'
+    )
+    .eq('id', userId)
+    .maybeSingle();
+
+  if (!fullRes.error && fullRes.data) {
+    return fullRes.data as PharmacistProfile;
+  }
+
+  // Fallback jika kolom tambahan belum ditambahkan ke tabel profiles lama
+  const basicRes = await supabase
     .from('profiles')
     .select('id, nama_apoteker, email, peran, created_at')
     .eq('id', userId)
     .maybeSingle();
 
-  if (error || !data) return null;
-  return data as PharmacistProfile;
+  if (basicRes.error || !basicRes.data) return null;
+  return basicRes.data as PharmacistProfile;
 }
 
-// ---------- Normalisasi Baris PostgreSQL ----------
+export interface ProfileUpdatePayload {
+  id: string;
+  email: string;
+  nama_apoteker: string;
+  nama_instansi: string;
+  alamat_instansi?: string;
+  telepon_instansi?: string;
+  nomor_sipa?: string;
+}
+
+export async function updatePharmacistProfile(
+  payload: ProfileUpdatePayload
+): Promise<PharmacistProfile> {
+  const client = requireClient();
+
+  const metaUpdate = {
+    nama_apoteker: payload.nama_apoteker.trim(),
+    nama_instansi: payload.nama_instansi.trim(),
+    alamat_instansi: String(payload.alamat_instansi ?? '').trim(),
+    telepon_instansi: String(payload.telepon_instansi ?? '').trim(),
+    nomor_sipa: String(payload.nomor_sipa ?? '').trim(),
+  };
+
+  // Selalu simpan juga di auth user_metadata agar tetap terbaca meski migrasi kolom tabel belum dijalankan
+  await client.auth.updateUser({ data: metaUpdate }).catch(() => undefined);
+
+  const row = {
+    id: payload.id,
+    email: payload.email,
+    ...metaUpdate,
+    updated_at: new Date().toISOString(),
+  };
+
+  const fullRes = await client
+    .from('profiles')
+    .upsert(row, { onConflict: 'id' })
+    .select(
+      'id, nama_apoteker, nama_instansi, alamat_instansi, telepon_instansi, nomor_sipa, email, peran, created_at'
+    )
+    .single();
+
+  if (!fullRes.error && fullRes.data) {
+    return fullRes.data as PharmacistProfile;
+  }
+
+  // Fallback kolom dasar bila kolom tambahan belum dijalankan di SQL editor
+  const basicRes = await client
+    .from('profiles')
+    .upsert(
+      {
+        id: payload.id,
+        email: payload.email,
+        nama_apoteker: metaUpdate.nama_apoteker,
+        updated_at: new Date().toISOString(),
+      },
+      { onConflict: 'id' }
+    )
+    .select('id, nama_apoteker, email, peran, created_at')
+    .single();
+
+  if (basicRes.error || !basicRes.data) {
+    throw new Error(basicRes.error?.message || 'Gagal menyimpan perubahan profil.');
+  }
+
+  return {
+    ...(basicRes.data as PharmacistProfile),
+    nama_instansi: metaUpdate.nama_instansi,
+    alamat_instansi: metaUpdate.alamat_instansi,
+    telepon_instansi: metaUpdate.telepon_instansi,
+    nomor_sipa: metaUpdate.nomor_sipa,
+  };
+}
+
+// ---------- Normalisasi Baris Data ----------
 function normalizeWaktuMakan(value: unknown): WaktuMakan {
   const normalized = String(value ?? '').trim().toLowerCase();
   if (normalized === 'sebelum') return 'sebelum';
@@ -183,10 +276,6 @@ function normalizeObatRow(row: Record<string, unknown>): Obat {
     dosis: String(row.dosis ?? ''),
     bentuk: String(row.bentuk ?? ''),
     aktif: row.aktif !== false,
-    audio_id_url: row.audio_id_url ? String(row.audio_id_url) : null,
-    audio_jv_url: row.audio_jv_url ? String(row.audio_jv_url) : null,
-    audio_su_url: row.audio_su_url ? String(row.audio_su_url) : null,
-    audio_mad_url: row.audio_mad_url ? String(row.audio_mad_url) : null,
     created_at: row.created_at ? String(row.created_at) : undefined,
   };
 }
@@ -210,7 +299,7 @@ function normalizeAturanRow(row: Record<string, unknown>): AturanPakai {
   };
 }
 
-// ---------- Katalog Master (READ dari Supabase PostgreSQL) ----------
+// ---------- Katalog Master ----------
 export async function fetchMasterData(includeInactive = false): Promise<{
   faskes: Faskes[];
   obat: Obat[];
@@ -222,7 +311,7 @@ export async function fetchMasterData(includeInactive = false): Promise<{
       faskes: [],
       obat: [],
       aturan: [],
-      error: 'Koneksi Supabase belum dikonfigurasi.',
+      error: 'Koneksi layanan belum dikonfigurasi.',
     };
   }
 
@@ -234,9 +323,7 @@ export async function fetchMasterData(includeInactive = false): Promise<{
 
     let oQuery = supabase
       .from('obat')
-      .select(
-        'id, nama, dosis, bentuk, aktif, audio_id_url, audio_jv_url, audio_su_url, audio_mad_url, created_at'
-      )
+      .select('id, nama, dosis, bentuk, aktif, created_at')
       .order('id');
     if (!includeInactive) oQuery = oQuery.eq('aktif', true);
 
@@ -250,34 +337,10 @@ export async function fetchMasterData(includeInactive = false): Promise<{
 
     const [fRes, oRes, aRes] = await Promise.all([fResPromise, oQuery, aQuery]);
 
-    let obatRows: Array<Record<string, unknown>> = [];
+    if (oRes.error) throw oRes.error;
+    const obatRows = (oRes.data as Array<Record<string, unknown>>) || [];
+
     let aturanRows: Array<Record<string, unknown>> = [];
-
-    if (oRes.error && oRes.error.message.toLowerCase().includes('audio_')) {
-      let oFallback = supabase
-        .from('obat')
-        .select('id, nama, dosis, bentuk, aktif, audio_jv_url, audio_su_url, audio_mad_url, created_at')
-        .order('id');
-      if (!includeInactive) oFallback = oFallback.eq('aktif', true);
-      const fb = await oFallback;
-      if (fb.error && fb.error.message.toLowerCase().includes('audio_')) {
-        let oBasic = supabase
-          .from('obat')
-          .select('id, nama, dosis, bentuk, aktif, created_at')
-          .order('id');
-        if (!includeInactive) oBasic = oBasic.eq('aktif', true);
-        const fb2 = await oBasic;
-        if (fb2.error) throw fb2.error;
-        obatRows = (fb2.data as Array<Record<string, unknown>>) || [];
-      } else {
-        if (fb.error) throw fb.error;
-        obatRows = (fb.data as Array<Record<string, unknown>>) || [];
-      }
-    } else {
-      if (oRes.error) throw oRes.error;
-      obatRows = (oRes.data as Array<Record<string, unknown>>) || [];
-    }
-
     if (
       aRes.error &&
       (aRes.error.message.toLowerCase().includes('audio_') ||
@@ -307,7 +370,7 @@ export async function fetchMasterData(includeInactive = false): Promise<{
       faskes: [],
       obat: [],
       aturan: [],
-      error: err instanceof Error ? err.message : 'Gagal membaca katalog dari Supabase.',
+      error: err instanceof Error ? err.message : 'Gagal membaca data katalog.',
     };
   }
 }
@@ -330,7 +393,7 @@ export function getNextAturanId(aturanList: AturanPakai[]): string {
   return `A${maxNum + 1}`;
 }
 
-// ---------- Upload Audio MP3 (Manual File maupun Otomatis Base64) ----------
+// ---------- Upload Audio MP3 (khusus aturan pakai) ----------
 export type AudioSourceInput = Blob | string | null | undefined;
 
 function sanitizeStorageId(id: string): string {
@@ -370,34 +433,20 @@ async function uploadAudioMp3(
   });
 
   if (error) {
-    throw new Error(
-      `Gagal mengunggah ${filePath}: ${error.message}. Pastikan bucket publik "audio" sudah dibuat lewat supabase/schema.sql.`
-    );
+    throw new Error(`Gagal mengunggah audio ${filePath}: ${error.message}`);
   }
 
   const { data } = client.storage.from(AUDIO_BUCKET).getPublicUrl(filePath);
   return `${data.publicUrl}?v=${Date.now()}`;
 }
 
-// ---------- CRUD Obat ----------
+// ---------- Data Obat (tanpa audio) ----------
 export interface ObatWritePayload {
   id: string;
   nama: string;
   dosis: string;
   bentuk: string;
   aktif?: boolean;
-  audio?: {
-    id?: AudioSourceInput;
-    jv?: AudioSourceInput;
-    su?: AudioSourceInput;
-    mad?: AudioSourceInput;
-  };
-  existingUrls?: {
-    audio_id_url?: string | null;
-    audio_jv_url?: string | null;
-    audio_su_url?: string | null;
-    audio_mad_url?: string | null;
-  };
 }
 
 export async function upsertObat(payload: ObatWritePayload, isEdit: boolean): Promise<Obat> {
@@ -405,36 +454,23 @@ export async function upsertObat(payload: ObatWritePayload, isEdit: boolean): Pr
   const safeId = sanitizeStorageId(payload.id);
   if (!safeId) throw new Error('Kode obat hanya boleh berisi huruf, angka, atau tanda hubung.');
 
-  const [idUrl, jvUrl, suUrl, madUrl] = await Promise.all([
-    uploadAudioMp3('id', safeId, payload.audio?.id),
-    uploadAudioMp3('jv', safeId, payload.audio?.jv),
-    uploadAudioMp3('su', safeId, payload.audio?.su),
-    uploadAudioMp3('mad', safeId, payload.audio?.mad),
-  ]);
-
   const row = {
     id: safeId,
     nama: payload.nama.trim(),
     dosis: payload.dosis.trim(),
     bentuk: payload.bentuk.trim(),
     aktif: payload.aktif !== false,
-    audio_id_url: idUrl ?? payload.existingUrls?.audio_id_url ?? null,
-    audio_jv_url: jvUrl ?? payload.existingUrls?.audio_jv_url ?? null,
-    audio_su_url: suUrl ?? payload.existingUrls?.audio_su_url ?? null,
-    audio_mad_url: madUrl ?? payload.existingUrls?.audio_mad_url ?? null,
     updated_at: new Date().toISOString(),
   };
 
-  const selectCols =
-    'id, nama, dosis, bentuk, aktif, audio_id_url, audio_jv_url, audio_su_url, audio_mad_url, created_at';
-
+  const selectCols = 'id, nama, dosis, bentuk, aktif, created_at';
   const query = isEdit
     ? client.from('obat').update(row).eq('id', safeId).select(selectCols).single()
     : client.from('obat').insert(row).select(selectCols).single();
 
   const { data, error } = await query;
   if (error || !data) {
-    throw new Error(error?.message || 'Gagal menyimpan data obat ke Supabase.');
+    throw new Error(error?.message || 'Gagal menyimpan data obat.');
   }
   return normalizeObatRow(data as Record<string, unknown>);
 }
@@ -461,7 +497,7 @@ export async function deleteObat(id: string): Promise<void> {
   }
 }
 
-// ---------- CRUD Aturan Pakai ----------
+// ---------- Data Aturan Pakai (dengan audio 4 bahasa) ----------
 export interface AturanWritePayload {
   id: string;
   frekuensi: '1x1' | '2x1' | '3x1';
@@ -521,13 +557,26 @@ export async function upsertAturanPakai(
   const selectCols =
     'id, teks_id, teks_jv, teks_su, teks_mad, frekuensi, waktu_makan, catatan, aktif, audio_id_url, audio_jv_url, audio_su_url, audio_mad_url, created_at';
 
-  const query = isEdit
-    ? client.from('aturan_pakai').update(row).eq('id', safeId).select(selectCols).single()
-    : client.from('aturan_pakai').insert(row).select(selectCols).single();
+  const runWrite = (freqValue: string | number) => {
+    const nextRow = { ...row, frekuensi: freqValue };
+    return isEdit
+      ? client.from('aturan_pakai').update(nextRow).eq('id', safeId).select(selectCols).single()
+      : client.from('aturan_pakai').insert(nextRow).select(selectCols).single();
+  };
 
-  const { data, error } = await query;
+  let { data, error } = await runWrite(row.frekuensi);
+
+  // Kompatibilitas mundur bila kolom frekuensi di database masih bertipe integer
+  if (error && error.message.toLowerCase().includes('invalid input syntax for type integer')) {
+    const numericMatch = /^(\d+)/.exec(String(row.frekuensi));
+    const numericFreq = numericMatch ? Number(numericMatch[1]) : 1;
+    const retry = await runWrite(numericFreq);
+    data = retry.data;
+    error = retry.error;
+  }
+
   if (error || !data) {
-    throw new Error(error?.message || 'Gagal menyimpan aturan pakai ke Supabase.');
+    throw new Error(error?.message || 'Gagal menyimpan aturan pakai.');
   }
   return normalizeAturanRow(data as Record<string, unknown>);
 }
@@ -554,6 +603,58 @@ export async function deleteAturanPakai(id: string): Promise<void> {
   }
 }
 
+// ---------- Riwayat Notifikasi (per akun) ----------
+export async function fetchNotifikasi(userId: string): Promise<NotifikasiItem[]> {
+  if (!supabase || !userId) return [];
+  const { data, error } = await supabase
+    .from('notifikasi')
+    .select('id, user_id, judul, pesan, kategori, dibaca, created_at')
+    .eq('user_id', userId)
+    .order('created_at', { ascending: false })
+    .limit(40);
+
+  if (error || !data) return [];
+  return data as NotifikasiItem[];
+}
+
+export async function createNotifikasi(input: {
+  user_id: string;
+  judul: string;
+  pesan: string;
+  kategori: NotifikasiKategori;
+}): Promise<NotifikasiItem | null> {
+  if (!supabase || !input.user_id) return null;
+  const { data, error } = await supabase
+    .from('notifikasi')
+    .insert({
+      user_id: input.user_id,
+      judul: input.judul.trim(),
+      pesan: input.pesan.trim(),
+      kategori: input.kategori,
+      dibaca: false,
+    })
+    .select('id, user_id, judul, pesan, kategori, dibaca, created_at')
+    .single();
+
+  if (error || !data) return null;
+  return data as NotifikasiItem;
+}
+
+export async function markNotifikasiRead(id: string, userId: string): Promise<void> {
+  if (!supabase) return;
+  await supabase.from('notifikasi').update({ dibaca: true }).eq('id', id).eq('user_id', userId);
+}
+
+export async function markAllNotifikasiRead(userId: string): Promise<void> {
+  if (!supabase) return;
+  await supabase.from('notifikasi').update({ dibaca: true }).eq('user_id', userId).eq('dibaca', false);
+}
+
+export async function clearAllNotifikasi(userId: string): Promise<void> {
+  if (!supabase) return;
+  await supabase.from('notifikasi').delete().eq('user_id', userId);
+}
+
 // ---------- Operasi Tabel Etiket ----------
 export async function fetchEtiketList(): Promise<Etiket[]> {
   const client = requireClient();
@@ -564,7 +665,7 @@ export async function fetchEtiketList(): Promise<Etiket[]> {
     .limit(100);
 
   if (error) {
-    throw new Error(error.message || 'Gagal memuat daftar etiket dari Supabase.');
+    throw new Error(error.message || 'Gagal memuat daftar etiket.');
   }
   return (data as Etiket[]) || [];
 }
@@ -597,7 +698,7 @@ export async function createVerifiedEtiket(input: {
     .single();
 
   if (error || !data) {
-    throw new Error(error?.message || 'Gagal menyimpan etiket terverifikasi ke Supabase.');
+    throw new Error(error?.message || 'Gagal menyimpan etiket terverifikasi.');
   }
   return data as Etiket;
 }

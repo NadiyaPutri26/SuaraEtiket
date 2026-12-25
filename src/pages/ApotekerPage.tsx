@@ -1,53 +1,153 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  QrCode,
+  Pill,
+  FileAudio,
+  UserRound,
+  Settings,
+  MessageCircle,
+  Home,
+  LogOut,
+  Menu,
+  X,
+  Play,
+  Square,
+  Printer,
+  RefreshCw,
+} from 'lucide-react';
+import {
   createVerifiedEtiket,
   fetchEtiketList,
   updateEtiketAktif,
 } from '../lib/supabase';
 import {
-  getPreferredLanguageCookie,
-  readStoredTab,
-  savePreferredLanguageCookie,
-  writeStoredTab,
-} from '../lib/clientStorage';
-import { createChainedAudioController, type AudioPlayState } from '../lib/audioPlayer';
+  checkAudioAvailable,
+  createChainedAudioController,
+} from '../lib/audioPlayer';
 import {
   BAHASA_AKTIF,
   BAHASA_LABEL,
   getAturanText,
   getItemAudioUrl,
-  hasCloudAudio,
+  hasUploadedAudio,
   parseWaktuList,
+  type AppSettings,
   type AturanPakai,
   type BahasaKode,
   type Etiket,
   type Faskes,
+  type NotifikasiItem,
+  type NotifikasiKategori,
   type Obat,
+  type PharmacistProfile,
 } from '../types';
 import { CloudIcon, MoonIcon, SunIcon, WaktuMakanBadge } from '../components/MedicalIcons';
 import { LabelSticker } from '../components/LabelSticker';
 import { CatalogManager } from '../components/CatalogManager';
+import { NotificationCenter } from '../components/NotificationCenter';
+import { ProfilPage } from './ProfilPage';
+import { PengaturanPage } from './PengaturanPage';
+import { KontakPage } from './KontakPage';
+
+export type WorkspaceView = 'etiket' | 'obat' | 'aturan' | 'profil' | 'pengaturan' | 'kontak';
 
 interface ApotekerPageProps {
+  activeView: WorkspaceView;
+  onNavigateView: (view: WorkspaceView) => void;
   faskesList: Faskes[];
   obatList: Obat[];
   aturanList: AturanPakai[];
   userId: string;
-  displayName: string;
   userEmail: string;
+  profile: PharmacistProfile | null;
+  namaApoteker: string;
+  namaInstansi: string;
+  settings: AppSettings;
+  onSaveSettings: (next: AppSettings) => void;
+  onProfileSaved: (updated: PharmacistProfile) => void;
+  notifications: NotifikasiItem[];
+  onMarkNotificationRead: (id: string) => void;
+  onMarkAllNotificationsRead: () => void;
+  onClearAllNotifications: () => void;
+  onNotify: (input: {
+    kategori: NotifikasiKategori;
+    judul: string;
+    pesan: string;
+    tone: 'success' | 'error' | 'info';
+  }) => void;
   onRefreshMasterData: () => Promise<void>;
   onSignOut: () => void;
+  onGlobalSignOut: () => Promise<void>;
+}
+
+const VIEW_META: Record<WorkspaceView, { title: string; subtitle: string }> = {
+  etiket: {
+    title: 'Verifikasi & Cetak Etiket QR',
+    subtitle: 'Pilih obat, aturan pakai, dan bahasa, dengarkan audio aturan pakai, lalu cetak stiker 50×30 mm.',
+  },
+  obat: {
+    title: 'Obat',
+    subtitle: 'Tambahkan, perbarui, dan atur status ketersediaan daftar obat Anda.',
+  },
+  aturan: {
+    title: 'Aturan Pakai',
+    subtitle: 'Kelola aturan minum obat beserta naskah dan audio dalam empat bahasa.',
+  },
+  profil: {
+    title: 'Profil Apoteker & Apotek',
+    subtitle: 'Kelola identitas apoteker dan nama apotek/instansi yang tampil di ruang kerja.',
+  },
+  pengaturan: {
+    title: 'Pengaturan',
+    subtitle: 'Atur bahasa bawaan, ukuran teks, notifikasi, keamanan akun, dan privasi.',
+  },
+  kontak: {
+    title: 'Kontak Tim Pengembang',
+    subtitle: 'Laporkan kendala teknis atau sampaikan saran pengembangan aplikasi.',
+  },
+};
+
+function BrandDot() {
+  return (
+    <svg className="brand-logo-svg" viewBox="0 0 36 36" fill="none" aria-hidden="true">
+      <circle cx="18" cy="18" r="17" fill="#0f3d1e" />
+      <path
+        d="M11 22c0-6 4.5-10.5 11.5-11 0.3 6.5-4 11.5-10.5 12-0.4 0-1-0.2-1-1Z"
+        fill="#a8d85e"
+      />
+      <path
+        d="M12.5 23.5c3.2-2.6 6.2-5.6 8.8-9.2"
+        stroke="#0f3d1e"
+        strokeWidth="2"
+        strokeLinecap="round"
+      />
+      <circle cx="24.5" cy="11.5" r="3" fill="#e67e0f" />
+    </svg>
+  );
 }
 
 export function ApotekerPage({
+  activeView,
+  onNavigateView,
   faskesList,
   obatList,
   aturanList,
   userId,
-  displayName,
   userEmail,
+  profile,
+  namaApoteker,
+  namaInstansi,
+  settings,
+  onSaveSettings,
+  onProfileSaved,
+  notifications,
+  onMarkNotificationRead,
+  onMarkAllNotificationsRead,
+  onClearAllNotifications,
+  onNotify,
   onRefreshMasterData,
   onSignOut,
+  onGlobalSignOut,
 }: ApotekerPageProps) {
   const activeObatList = useMemo(() => obatList.filter((o) => o.aktif), [obatList]);
   const activeAturanList = useMemo(
@@ -55,34 +155,32 @@ export function ApotekerPage({
     [aturanList]
   );
 
-  const [activeTab, setActiveTab] = useState<'etiket' | 'katalog'>(() => readStoredTab());
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const [obatId, setObatId] = useState<string>(activeObatList[0]?.id ?? '');
   const [aturanId, setAturanId] = useState<string>(activeAturanList[0]?.id ?? '');
-  const [bahasa, setBahasa] = useState<BahasaKode>(() => getPreferredLanguageCookie() ?? 'jv');
+  const [bahasa, setBahasa] = useState<BahasaKode>(settings.defaultBahasa);
 
-  // Gate verifikasi apoteker: checkbox hanya terbuka setelah kedua klip selesai diputar
-  const [obatAudioPlayed, setObatAudioPlayed] = useState(false);
+  // Gate verifikasi apoteker: hanya audio aturan pakai yang wajib diputar sebelum QR dibuat
   const [aturanAudioPlayed, setAturanAudioPlayed] = useState(false);
-  const [playingMode, setPlayingMode] = useState<'none' | 'obat' | 'aturan' | 'chain'>('none');
-  const [chainStage, setChainStage] = useState<AudioPlayState>('idle');
+  const [isPlaying, setIsPlaying] = useState(false);
   const [audioError, setAudioError] = useState('');
+  const [aturanClipStatus, setAturanClipStatus] = useState<'checking' | 'ready' | 'missing'>(
+    'checking'
+  );
   const [verifiedChecked, setVerifiedChecked] = useState(false);
 
   const [etikets, setEtikets] = useState<Etiket[]>([]);
   const [listLoading, setListLoading] = useState(true);
   const [listError, setListError] = useState('');
   const [saving, setSaving] = useState(false);
-  const [saveMessage, setSaveMessage] = useState('');
   const [activeEtiket, setActiveEtiket] = useState<Etiket | null>(null);
 
   const audioCtrlRef = useRef(createChainedAudioController());
 
-  // Simpan tab aktif ke localStorage (preferensi UI non-sensitif)
   useEffect(() => {
-    writeStoredTab(activeTab);
-  }, [activeTab]);
+    setBahasa(settings.defaultBahasa);
+  }, [settings.defaultBahasa]);
 
-  // Sinkronkan pilihan dropdown jika data master berubah
   useEffect(() => {
     if (activeObatList.length > 0 && !activeObatList.some((o) => o.id === obatId)) {
       setObatId(activeObatList[0].id);
@@ -103,31 +201,41 @@ export function ApotekerPage({
     () => activeAturanList.find((a) => a.id === aturanId) ?? activeAturanList[0],
     [activeAturanList, aturanId]
   );
-  const faskesAktif = faskesList[0] ?? {
-    id: 'FSK-01',
-    nama: 'Fasilitas Kesehatan SuaraEtiket',
-    kode_faskes: 'PKM-SE-01',
-  };
+
+  // ID faskes internal hanya untuk foreign key tabel etiket — tidak pernah ditampilkan ke header UI
+  const internalFaskesId = faskesList[0]?.id ?? 'FSK-01';
 
   const stopAudio = useCallback(() => {
     audioCtrlRef.current.stop();
-    setPlayingMode('none');
-    setChainStage('idle');
+    setIsPlaying(false);
   }, []);
 
   function resetVerificationGate() {
     stopAudio();
-    setObatAudioPlayed(false);
     setAturanAudioPlayed(false);
     setVerifiedChecked(false);
     setAudioError('');
-    setSaveMessage('');
   }
 
   useEffect(() => {
     const ctrl = audioCtrlRef.current;
     return () => ctrl.stop();
   }, []);
+
+  useEffect(() => {
+    if (!selectedAturan) return;
+    let cancelled = false;
+    const aturanSrc = getItemAudioUrl(selectedAturan, bahasa);
+    setAturanClipStatus('checking');
+
+    checkAudioAvailable(aturanSrc).then((ok) => {
+      if (!cancelled) setAturanClipStatus(ok ? 'ready' : 'missing');
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [selectedAturan, bahasa]);
 
   const refreshEtikets = useCallback(async () => {
     setListLoading(true);
@@ -146,60 +254,28 @@ export function ApotekerPage({
     refreshEtikets();
   }, [refreshEtikets]);
 
-  function handleLanguageChange(nextLang: BahasaKode) {
-    setBahasa(nextLang);
-    savePreferredLanguageCookie(nextLang);
-    resetVerificationGate();
+  function handleNavigate(view: WorkspaceView) {
+    stopAudio();
+    setDrawerOpen(false);
+    onNavigateView(view);
   }
 
-  function handlePlayClip(type: 'obat' | 'aturan') {
-    if (!selectedObat || !selectedAturan) return;
+  function handlePlayAturanAudio() {
+    if (!selectedAturan) return;
     setAudioError('');
-    const id = type === 'obat' ? selectedObat.id : selectedAturan.id;
-    const src =
-      type === 'obat'
-        ? getItemAudioUrl(selectedObat, bahasa)
-        : getItemAudioUrl(selectedAturan, bahasa);
-    setPlayingMode(type);
+    const src = getItemAudioUrl(selectedAturan, bahasa);
+    setIsPlaying(true);
 
     audioCtrlRef.current.playSingle(src, {
       onEnd: () => {
-        setPlayingMode('none');
-        if (type === 'obat') setObatAudioPlayed(true);
-        else setAturanAudioPlayed(true);
+        setIsPlaying(false);
+        setAturanAudioPlayed(true);
       },
       onError: () => {
-        setPlayingMode('none');
+        setIsPlaying(false);
+        setAturanClipStatus('missing');
         setAudioError(
-          `Audio ${id}.mp3 (${BAHASA_LABEL[bahasa]}) belum tersedia. Lengkapi file MP3 di tab Katalog Obat & Aturan.`
-        );
-      },
-    });
-  }
-
-  function handlePlaySequence() {
-    if (!selectedObat || !selectedAturan) return;
-    setAudioError('');
-    const obatSrc = getItemAudioUrl(selectedObat, bahasa);
-    const aturanSrc = getItemAudioUrl(selectedAturan, bahasa);
-    setPlayingMode('chain');
-
-    audioCtrlRef.current.playSequence(obatSrc, aturanSrc, {
-      onStage: (stage) => {
-        setChainStage(stage);
-        if (stage === 'aturan') setObatAudioPlayed(true);
-        if (stage === 'done') {
-          setObatAudioPlayed(true);
-          setAturanAudioPlayed(true);
-          setPlayingMode('none');
-        }
-        if (stage === 'error') {
-          setPlayingMode('none');
-        }
-      },
-      onError: () => {
-        setAudioError(
-          `Audio ${BAHASA_LABEL[bahasa]} belum tersedia atau gagal dimuat. Pastikan MP3 sudah diunggah atau dibuat di tab Katalog Obat & Aturan.`
+          `Audio aturan pakai ${BAHASA_LABEL[bahasa]} (${selectedAturan.id}) belum tersedia. Buka menu Aturan Pakai untuk membuat atau mengunggah file .mp3.`
         );
       },
     });
@@ -212,26 +288,35 @@ export function ApotekerPage({
     resetVerificationGate();
   }
 
-  const canVerify = obatAudioPlayed && aturanAudioPlayed;
+  const canVerify = aturanAudioPlayed;
   const canSave = canVerify && verifiedChecked && !saving;
 
   async function handleSaveAndGenerate() {
     if (!canSave || !selectedObat || !selectedAturan) return;
     setSaving(true);
-    setSaveMessage('');
     try {
       const created = await createVerifiedEtiket({
-        faskes_id: faskesAktif.id,
+        faskes_id: internalFaskesId,
         obat_id: selectedObat.id,
         aturan_id: selectedAturan.id,
         bahasa,
         dibuat_oleh: userId,
       });
       setActiveEtiket(created);
-      setSaveMessage(`Etiket #${created.token.slice(0, 8)} terverifikasi dan tersimpan di Supabase.`);
+      onNotify({
+        kategori: 'etiket',
+        judul: 'Etiket QR berhasil dibuat',
+        pesan: `${selectedObat.nama} ${selectedObat.dosis} · ${selectedAturan.frekuensi} (${BAHASA_LABEL[bahasa]})`,
+        tone: 'success',
+      });
       await refreshEtikets();
     } catch (err) {
-      setSaveMessage(err instanceof Error ? err.message : 'Gagal menyimpan etiket.');
+      onNotify({
+        kategori: 'etiket',
+        judul: 'Gagal membuat etiket QR',
+        pesan: err instanceof Error ? err.message : 'Terjadi kesalahan saat menyimpan etiket.',
+        tone: 'error',
+      });
     } finally {
       setSaving(false);
     }
@@ -246,16 +331,26 @@ export function ApotekerPage({
         setActiveEtiket((prev) => (prev ? { ...prev, aktif: nextAktif } : null));
       }
       await refreshEtikets();
+      onNotify({
+        kategori: 'etiket',
+        judul: nextAktif ? 'Etiket diaktifkan' : 'Etiket dinonaktifkan',
+        pesan: `Kode #${item.token.slice(0, 8)} kini berstatus ${nextAktif ? 'Aktif' : 'Nonaktif'}.`,
+        tone: 'info',
+      });
     } catch (err) {
       setListError(err instanceof Error ? err.message : 'Gagal memperbarui status etiket.');
+      onNotify({
+        kategori: 'etiket',
+        judul: 'Gagal memperbarui etiket',
+        pesan: err instanceof Error ? err.message : 'Perubahan status tidak berhasil.',
+        tone: 'error',
+      });
     }
   }
 
-  function buildQrUrl(etiket: Etiket): string {
-    return `${window.location.origin}/#/e/${encodeURIComponent(etiket.token)}`;
-  }
-
-  const qrUrl = activeEtiket ? buildQrUrl(activeEtiket) : '';
+  const qrUrl = activeEtiket
+    ? `${window.location.origin}/#/e/${encodeURIComponent(activeEtiket.token)}`
+    : '';
   const activeObatRef = activeEtiket
     ? obatList.find((o) => o.id === activeEtiket.obat_id) ?? selectedObat
     : selectedObat;
@@ -263,439 +358,558 @@ export function ApotekerPage({
     ? aturanList.find((a) => a.id === activeEtiket.aturan_id) ?? selectedAturan
     : selectedAturan;
 
+  const meta = VIEW_META[activeView];
+
+  const mainNavItems: Array<{ id: WorkspaceView; label: string; icon: typeof QrCode; count?: number }> = [
+    { id: 'etiket', label: 'Terbitkan QR', icon: QrCode },
+    { id: 'obat', label: 'Tambah Obat', icon: Pill, count: obatList.length },
+    { id: 'aturan', label: 'Aturan Pakai', icon: FileAudio, count: aturanList.length },
+  ];
+
+  const accountNavItems: Array<{ id: WorkspaceView; label: string; icon: typeof UserRound }> = [
+    { id: 'profil', label: 'Profil', icon: UserRound },
+    { id: 'pengaturan', label: 'Pengaturan', icon: Settings },
+    { id: 'kontak', label: 'Kontak Tim', icon: MessageCircle },
+  ];
+
   return (
-    <div className="workspace">
-      <header className="topbar no-print">
-        <div className="container topbar-inner">
-          <a className="brand-mark" href="#/">
-            SuaraEtiket
+    <div className="ws-shell">
+      {drawerOpen && (
+        <div
+          className="ws-drawer-backdrop no-print"
+          aria-hidden="true"
+          onClick={() => setDrawerOpen(false)}
+        />
+      )}
+
+      <aside
+        className={`ws-sidebar no-print ${drawerOpen ? 'is-open' : ''}`}
+        aria-label="Navigasi ruang kerja apoteker"
+      >
+        <div className="ws-sidebar-head">
+          <a href="#/" className="brand-link" onClick={() => setDrawerOpen(false)}>
+            <BrandDot />
+            <span className="brand-wordmark">SuaraEtiket</span>
           </a>
-          <div className="topbar-meta">
-            <span>{displayName || userEmail}</span>
-            <span aria-hidden="true">·</span>
-            <span>{faskesAktif.nama}</span>
+          <button
+            type="button"
+            className="ws-drawer-close"
+            aria-label="Tutup menu"
+            onClick={() => setDrawerOpen(false)}
+          >
+            <X size={20} />
+          </button>
+        </div>
+
+        <nav className="ws-nav-group" aria-label="Menu utama">
+          <span className="ws-nav-label">Layanan</span>
+          {mainNavItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`ws-nav-item ${active ? 'is-active' : ''}`}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => handleNavigate(item.id)}
+              >
+                <Icon size={18} aria-hidden="true" />
+                <span className="ws-nav-text">{item.label}</span>
+                {typeof item.count === 'number' && (
+                  <span className="ws-nav-count">{item.count}</span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <nav className="ws-nav-group" aria-label="Menu akun">
+          <span className="ws-nav-label">Akun</span>
+          {accountNavItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeView === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                className={`ws-nav-item ${active ? 'is-active' : ''}`}
+                aria-current={active ? 'page' : undefined}
+                onClick={() => handleNavigate(item.id)}
+              >
+                <Icon size={18} aria-hidden="true" />
+                <span className="ws-nav-text">{item.label}</span>
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="ws-sidebar-foot">
+          <a href="#/" className="ws-nav-item">
+            <Home size={18} aria-hidden="true" />
+            <span className="ws-nav-text">Beranda</span>
+          </a>
+          <button type="button" className="ws-nav-item is-logout" onClick={onSignOut}>
+            <LogOut size={18} aria-hidden="true" />
+            <span className="ws-nav-text">Keluar</span>
+          </button>
+        </div>
+      </aside>
+
+      <div className="ws-main">
+        <header className="ws-header no-print">
+          <div className="ws-header-left">
+            <button
+              type="button"
+              className="ws-menu-toggle"
+              aria-label="Buka menu navigasi"
+              aria-expanded={drawerOpen}
+              onClick={() => setDrawerOpen(true)}
+            >
+              <Menu size={20} />
+            </button>
+            <div className="ws-identity">
+              <strong className="ws-pharmacy-name">{namaInstansi || 'Apotek Anda'}</strong>
+              <span className="ws-pharmacist-name">{namaApoteker || userEmail}</span>
+            </div>
           </div>
-          <div className="topbar-actions">
-            <a href="#/" className="btn-link-inline">
-              Beranda
-            </a>
-            <button type="button" className="btn btn-outline btn-sm" onClick={onSignOut}>
-              Keluar
+
+          <div className="ws-header-right">
+            <NotificationCenter
+              items={notifications}
+              onMarkRead={onMarkNotificationRead}
+              onMarkAllRead={onMarkAllNotificationsRead}
+              onClearAll={onClearAllNotifications}
+            />
+            <button
+              type="button"
+              className="btn btn-outline btn-xs ws-header-logout"
+              onClick={onSignOut}
+            >
+              <LogOut size={14} aria-hidden="true" />
+              <span>Keluar</span>
             </button>
           </div>
-        </div>
-      </header>
+        </header>
 
-      <main className="container page-pad" id="konten-utama">
-        <div className="page-head no-print">
-          <div>
-            <h1>
-              {activeTab === 'etiket'
-                ? 'Verifikasi & Cetak Etiket QR'
-                : 'Katalog Obat & Aturan Pakai'}
-            </h1>
-            <p className="muted-sm">
-              {activeTab === 'etiket'
-                ? 'Pilih obat, aturan pakai, dan bahasa, dengarkan kedua audio hingga selesai, lalu cetak stiker 50×30 mm.'
-                : 'Kelola obat dan aturan pakai (CRUD) dalam mode Otomatis atau Manual langsung ke Supabase.'}
-            </p>
+        <main className="ws-content" id="konten-utama">
+          <div className="ws-page-head no-print">
+            <h1>{meta.title}</h1>
+            <p className="muted-sm">{meta.subtitle}</p>
           </div>
-          <p className="verification-note-text">Wajib diverifikasi apoteker</p>
-        </div>
 
-        <div className="workspace-tabs no-print" role="tablist" aria-label="Menu dasbor apoteker">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'etiket'}
-            className={`workspace-tab ${activeTab === 'etiket' ? 'is-active' : ''}`}
-            onClick={() => setActiveTab('etiket')}
-          >
-            Terbitkan QR Etiket
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'katalog'}
-            className={`workspace-tab ${activeTab === 'katalog' ? 'is-active' : ''}`}
-            onClick={() => {
-              stopAudio();
-              setActiveTab('katalog');
-            }}
-          >
-            Katalog Obat &amp; Aturan ({obatList.length + aturanList.length})
-          </button>
-        </div>
+          {activeView === 'obat' || activeView === 'aturan' ? (
+            <CatalogManager
+              mode={activeView}
+              onSwitchMode={(nextMode) => handleNavigate(nextMode)}
+              obatList={obatList}
+              aturanList={aturanList}
+              onCatalogChanged={handleCatalogChanged}
+              onNotify={onNotify}
+            />
+          ) : activeView === 'profil' ? (
+            <ProfilPage
+              userId={userId}
+              userEmail={userEmail}
+              profile={profile}
+              fallbackNamaApoteker={namaApoteker}
+              onProfileSaved={onProfileSaved}
+              onNotify={onNotify}
+            />
+          ) : activeView === 'pengaturan' ? (
+            <PengaturanPage
+              settings={settings}
+              onSaveSettings={onSaveSettings}
+              onGlobalSignOut={onGlobalSignOut}
+              onNotify={onNotify}
+            />
+          ) : activeView === 'kontak' ? (
+            <KontakPage
+              defaultName={namaApoteker}
+              defaultInstansi={namaInstansi}
+              defaultEmail={userEmail}
+              onNotify={onNotify}
+            />
+          ) : !selectedObat || !selectedAturan ? (
+            <section className="card ws-card" role="status">
+              <h2>Daftar masih kosong</h2>
+              <p className="muted-sm" style={{ marginTop: '0.4rem' }}>
+                Tambahkan minimal satu obat dan satu aturan pakai terlebih dahulu sebelum mencetak
+                stiker QR.
+              </p>
+              <div className="save-actions" style={{ marginTop: '1rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={() => handleNavigate('obat')}
+                >
+                  Tambah Obat
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={() => handleNavigate('aturan')}
+                >
+                  Tambah Aturan Pakai
+                </button>
+              </div>
+            </section>
+          ) : (
+            <>
+              <div className="apoteker-grid">
+                <section className="card ws-card no-print" aria-labelledby="section-pilih-title">
+                  <h2 id="section-pilih-title">1. Pilih Obat, Aturan Pakai &amp; Bahasa</h2>
 
-        {activeTab === 'katalog' ? (
-          <CatalogManager
-            obatList={obatList}
-            aturanList={aturanList}
-            onCatalogChanged={handleCatalogChanged}
-          />
-        ) : !selectedObat || !selectedAturan ? (
-          <section className="card" role="status">
-            <h2>Katalog Masih Kosong</h2>
-            <p className="muted-sm" style={{ marginTop: '0.4rem' }}>
-              Tambahkan minimal satu obat dan satu aturan pakai pada tab{' '}
-              <strong>Katalog Obat &amp; Aturan</strong> terlebih dahulu.
-            </p>
-            <div style={{ marginTop: '1rem' }}>
-              <button
-                type="button"
-                className="btn btn-primary"
-                onClick={() => setActiveTab('katalog')}
-              >
-                Buka Katalog Obat &amp; Aturan
-              </button>
-            </div>
-          </section>
-        ) : (
-          <>
-            <div className="apoteker-grid">
-              <section className="card no-print" aria-labelledby="section-pilih-title">
-                <h2 id="section-pilih-title">1. Obat, Aturan Pakai &amp; Bahasa</h2>
-
-                <div className="form-grid-3">
-                  <div className="field">
-                    <label htmlFor="sel-obat">Obat</label>
-                    <select
-                      id="sel-obat"
-                      value={obatId}
-                      onChange={(e) => {
-                        setObatId(e.target.value);
-                        resetVerificationGate();
-                      }}
-                    >
-                      {activeObatList.map((o) => (
-                        <option key={o.id} value={o.id}>
-                          {o.id} — {o.nama} {o.dosis}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="field">
-                    <label htmlFor="sel-aturan">Aturan Pakai</label>
-                    <select
-                      id="sel-aturan"
-                      value={aturanId}
-                      onChange={(e) => {
-                        setAturanId(e.target.value);
-                        resetVerificationGate();
-                      }}
-                    >
-                      {activeAturanList.map((a) => (
-                        <option key={a.id} value={a.id}>
-                          {a.id} — {a.frekuensi} ({a.waktu_makan} makan)
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div className="field">
-                    <label htmlFor="sel-bahasa">Bahasa Audio</label>
-                    <select
-                      id="sel-bahasa"
-                      value={bahasa}
-                      onChange={(e) => handleLanguageChange(e.target.value as BahasaKode)}
-                    >
-                      {BAHASA_AKTIF.map((b) => (
-                        <option key={b.kode} value={b.kode}>
-                          {b.ringkas}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <div className="preview-box">
-                  <div className="preview-head">
-                    <strong>
-                      {selectedObat.nama} {selectedObat.dosis} ({selectedObat.bentuk})
-                    </strong>
-                    <WaktuMakanBadge waktu={selectedAturan.waktu_makan} />
-                  </div>
-
-                  <div className="time-icons-row" aria-label="Jadwal waktu minum">
-                    {(() => {
-                      const waktuAktif = parseWaktuList(selectedAturan);
-                      return (
-                        <>
-                          <div className={`time-slot ${waktuAktif.includes('pagi') ? 'is-on is-pagi' : ''}`}>
-                            <SunIcon className="icon-md" />
-                            <span>Pagi</span>
-                          </div>
-                          <div className={`time-slot ${waktuAktif.includes('siang') ? 'is-on is-siang' : ''}`}>
-                            <CloudIcon className="icon-md" />
-                            <span>Siang</span>
-                          </div>
-                          <div className={`time-slot ${waktuAktif.includes('malam') ? 'is-on is-malam' : ''}`}>
-                            <MoonIcon className="icon-md" />
-                            <span>Malam</span>
-                          </div>
-                        </>
-                      );
-                    })()}
-                  </div>
-
-                  <div className="script-preview">
-                    <span className="script-label">Naskah {BAHASA_LABEL[bahasa]}</span>
-                    <p className="script-regional">{getAturanText(selectedAturan, bahasa)}</p>
-                    <span className="script-label">Arti Bahasa Indonesia</span>
-                    <p className="script-id">{selectedAturan.teks_id}</p>
-                  </div>
-                </div>
-
-                <div className="verify-audio-panel">
-                  <div className="panel-title-row">
-                    <h3>2. Dengarkan Klip Audio Wajib</h3>
-                    <div className="audio-toolbar">
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-xs"
-                        onClick={handlePlaySequence}
-                        aria-live="polite"
+                  <div className="form-grid-3">
+                    <div className="field">
+                      <label htmlFor="sel-obat">Obat</label>
+                      <select
+                        id="sel-obat"
+                        value={obatId}
+                        onChange={(e) => {
+                          setObatId(e.target.value);
+                          resetVerificationGate();
+                        }}
                       >
-                        {playingMode === 'chain'
-                          ? chainStage === 'obat'
-                            ? 'Memutar obat…'
-                            : 'Memutar aturan…'
-                          : 'Putar Berurutan'}
-                      </button>
-                      {playingMode !== 'none' && (
-                        <button type="button" className="btn btn-outline btn-xs" onClick={stopAudio}>
-                          Berhenti
-                        </button>
+                        {activeObatList.map((o) => (
+                          <option key={o.id} value={o.id}>
+                            {o.id} — {o.nama} {o.dosis}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="field">
+                      <label htmlFor="sel-aturan">Aturan Pakai</label>
+                      <select
+                        id="sel-aturan"
+                        value={aturanId}
+                        onChange={(e) => {
+                          setAturanId(e.target.value);
+                          resetVerificationGate();
+                        }}
+                      >
+                        {activeAturanList.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.id} — {a.frekuensi} ({a.waktu_makan} makan)
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="field">
+                      <label htmlFor="sel-bahasa">Bahasa Audio</label>
+                      <select
+                        id="sel-bahasa"
+                        value={bahasa}
+                        onChange={(e) => {
+                          setBahasa(e.target.value as BahasaKode);
+                          resetVerificationGate();
+                        }}
+                      >
+                        {BAHASA_AKTIF.map((b) => (
+                          <option key={b.kode} value={b.kode}>
+                            {b.ringkas}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="preview-box">
+                    <div className="preview-head">
+                      <strong>
+                        {selectedObat.nama} {selectedObat.dosis} ({selectedObat.bentuk})
+                      </strong>
+                      <WaktuMakanBadge waktu={selectedAturan.waktu_makan} />
+                    </div>
+
+                    <div className="time-icons-row" aria-label="Jadwal waktu minum">
+                      {(() => {
+                        const waktuAktif = parseWaktuList(selectedAturan);
+                        return (
+                          <>
+                            <div
+                              className={`time-slot ${waktuAktif.includes('pagi') ? 'is-on is-pagi' : ''}`}
+                            >
+                              <SunIcon className="icon-md" />
+                              <span>Pagi</span>
+                            </div>
+                            <div
+                              className={`time-slot ${waktuAktif.includes('siang') ? 'is-on is-siang' : ''}`}
+                            >
+                              <CloudIcon className="icon-md" />
+                              <span>Siang</span>
+                            </div>
+                            <div
+                              className={`time-slot ${waktuAktif.includes('malam') ? 'is-on is-malam' : ''}`}
+                            >
+                              <MoonIcon className="icon-md" />
+                              <span>Malam</span>
+                            </div>
+                          </>
+                        );
+                      })()}
+                    </div>
+
+                    <div className="script-preview">
+                      <span className="script-label">Naskah {BAHASA_LABEL[bahasa]}</span>
+                      <p className="script-regional">{getAturanText(selectedAturan, bahasa)}</p>
+                      {bahasa !== 'id' && (
+                        <>
+                          <span className="script-label">Arti Bahasa Indonesia</span>
+                          <p className="script-id">{selectedAturan.teks_id}</p>
+                        </>
                       )}
                     </div>
                   </div>
 
-                  <div className="audio-check-grid">
-                    <div className={`audio-step ${obatAudioPlayed ? 'is-done' : ''}`}>
-                      <div>
-                        <strong>Klip Obat ({selectedObat.id}.mp3)</strong>
-                        <span className="mono muted-xs">
-                          {hasCloudAudio(selectedObat) ? 'MP3 Storage · ' : 'Lokal · '}
-                          {bahasa}/{selectedObat.id}.mp3
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        onClick={() => handlePlayClip('obat')}
-                      >
-                        {playingMode === 'obat'
-                          ? 'Memutar…'
-                          : obatAudioPlayed
-                            ? 'Putar Ulang (Selesai)'
-                            : 'Putar Audio Obat'}
-                      </button>
-                    </div>
+                  <div className="verify-audio-panel">
+                    <h3>2. Verifikasi Audio Aturan Pakai</h3>
 
-                    <div className={`audio-step ${aturanAudioPlayed ? 'is-done' : ''}`}>
-                      <div>
-                        <strong>Klip Aturan ({selectedAturan.id}.mp3)</strong>
-                        <span className="mono muted-xs">
-                          {hasCloudAudio(selectedAturan) ? 'MP3 Storage · ' : 'Lokal · '}
-                          {bahasa}/{selectedAturan.id}.mp3
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-outline btn-sm"
-                        onClick={() => handlePlayClip('aturan')}
-                      >
-                        {playingMode === 'aturan'
-                          ? 'Memutar…'
-                          : aturanAudioPlayed
-                            ? 'Putar Ulang (Selesai)'
-                            : 'Putar Audio Aturan'}
-                      </button>
-                    </div>
-                  </div>
-
-                  {audioError && (
-                    <div className="alert-danger" role="alert">
-                      {audioError}
-                    </div>
-                  )}
-
-                  <label className={`verify-checkbox ${!canVerify ? 'is-locked' : ''}`}>
-                    <input
-                      type="checkbox"
-                      checked={verifiedChecked}
-                      disabled={!canVerify}
-                      onChange={(e) => setVerifiedChecked(e.target.checked)}
-                    />
-                    <span>
-                      Sudah saya verifikasi — nama obat, dosis, dan audio {BAHASA_LABEL[bahasa]}{' '}
-                      sesuai resep.
-                    </span>
-                  </label>
-
-                  <div className="save-actions">
-                    <button
-                      type="button"
-                      className="btn btn-primary"
-                      disabled={!canSave}
-                      onClick={handleSaveAndGenerate}
+                    <div
+                      className={`audio-step ${
+                        aturanAudioPlayed
+                          ? 'is-done'
+                          : aturanClipStatus === 'missing'
+                            ? 'is-missing'
+                            : ''
+                      }`}
                     >
-                      {saving ? 'Menyimpan…' : 'Simpan & Generate QR'}
-                    </button>
-                    <span className="muted-xs" aria-live="polite">
-                      {!canVerify
-                        ? 'Dengarkan kedua klip audio untuk membuka verifikasi.'
-                        : !verifiedChecked
-                          ? 'Centang verifikasi apoteker untuk menyimpan etiket.'
-                          : 'Siap menerbitkan kode QR token acak.'}
-                    </span>
-                  </div>
+                      <div className="audio-single-row">
+                        <div>
+                          <strong>
+                            Audio Aturan {selectedAturan.id} · {BAHASA_LABEL[bahasa]}
+                          </strong>
+                          <span className="muted-xs">
+                            {hasUploadedAudio(selectedAturan)
+                              ? 'Menggunakan audio unggahan'
+                              : `File bawaan · ${bahasa}/${selectedAturan.id}.mp3`}
+                          </span>
+                          <span
+                            className={`clip-availability ${
+                              aturanAudioPlayed || aturanClipStatus === 'ready'
+                                ? 'is-ok'
+                                : aturanClipStatus === 'missing'
+                                  ? 'is-missing'
+                                  : ''
+                            }`}
+                          >
+                            {aturanAudioPlayed
+                              ? 'Sudah didengarkan'
+                              : aturanClipStatus === 'checking'
+                                ? 'Memeriksa ketersediaan audio…'
+                                : aturanClipStatus === 'ready'
+                                  ? 'Audio siap diputar'
+                                  : 'Audio belum tersedia untuk bahasa ini'}
+                          </span>
+                        </div>
 
-                  {saveMessage && (
-                    <div className="alert-ok" role="status">
-                      {saveMessage}
+                        <div className="audio-toolbar">
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={isPlaying ? stopAudio : handlePlayAturanAudio}
+                            aria-live="polite"
+                          >
+                            {isPlaying ? (
+                              <>
+                                <Square size={14} aria-hidden="true" />
+                                <span>Berhenti</span>
+                              </>
+                            ) : (
+                              <>
+                                <Play size={14} aria-hidden="true" />
+                                <span>
+                                  {aturanAudioPlayed ? 'Putar Ulang' : 'Putar Audio Aturan'}
+                                </span>
+                              </>
+                            )}
+                          </button>
+                        </div>
+                      </div>
                     </div>
-                  )}
-                </div>
-              </section>
 
-              <section className="card print-panel" aria-labelledby="section-qr-title">
-                <h2 id="section-qr-title" className="no-print">
-                  3. Stiker Thermal 50×30 mm
-                </h2>
+                    {audioError && (
+                      <div className="alert-danger" role="alert">
+                        {audioError}
+                      </div>
+                    )}
 
-                {activeEtiket && activeObatRef && activeAturanRef ? (
-                  <>
-                    <div className="print-target">
-                      <LabelSticker
-                        url={qrUrl}
-                        obat={activeObatRef}
-                        aturan={activeAturanRef}
-                        bahasa={activeEtiket.bahasa}
-                        token={activeEtiket.token}
+                    <label className={`verify-checkbox ${!canVerify ? 'is-locked' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={verifiedChecked}
+                        disabled={!canVerify}
+                        onChange={(e) => setVerifiedChecked(e.target.checked)}
                       />
-                    </div>
+                      <span>
+                        Sudah saya periksa — obat, dosis, dan audio aturan pakai{' '}
+                        {BAHASA_LABEL[bahasa]} sesuai resep.
+                      </span>
+                    </label>
 
-                    <div className="qr-url-box no-print">
-                      <span className="muted-xs">URL QR (token acak, tanpa data pribadi pasien):</span>
-                      <code className="mono">{qrUrl}</code>
-                    </div>
-
-                    <div className="print-actions no-print">
+                    <div className="save-actions">
                       <button
                         type="button"
                         className="btn btn-primary"
-                        onClick={() => window.print()}
+                        disabled={!canSave}
+                        onClick={handleSaveAndGenerate}
                       >
-                        Cetak Stiker 50×30 mm
+                        {saving ? 'Menyimpan…' : 'Simpan & Generate QR'}
                       </button>
-                      <a className="btn btn-outline" href={`#/e/${activeEtiket.token}`}>
-                        Buka Halaman Pasien
-                      </a>
+                      <span className="muted-xs" aria-live="polite">
+                        {!canVerify
+                          ? 'Dengarkan audio aturan pakai terlebih dahulu.'
+                          : !verifiedChecked
+                            ? 'Centang verifikasi untuk membuka tombol simpan.'
+                            : 'Siap menerbitkan stiker QR.'}
+                      </span>
                     </div>
-                  </>
-                ) : (
-                  <div className="empty-sticker no-print">
-                    <p>
-                      Belum ada QR yang dipilih. Dengarkan kedua audio, centang verifikasi, lalu
-                      klik <strong>Simpan &amp; Generate QR</strong>.
-                    </p>
                   </div>
-                )}
+                </section>
 
-                <p className="field-hint no-print">
-                  Saat mencetak, stiker berformat <strong>50×30 mm</strong> berisi QR, nama obat,
-                  dan aturan pakai tebal.
-                </p>
-              </section>
-            </div>
+                <section className="card ws-card print-panel" aria-labelledby="section-qr-title">
+                  <h2 id="section-qr-title" className="no-print">
+                    3. Stiker Thermal 50×30 mm
+                  </h2>
 
-            <section className="card section-gap no-print" aria-labelledby="section-list-title">
-              <div className="panel-title-row">
-                <div>
-                  <h2 id="section-list-title">Daftar Etiket Tersimpan</h2>
-                  <p className="muted-sm">
-                    Hanya menyimpan token acak, obat, aturan pakai, bahasa, dan status verifikasi.
+                  {activeEtiket && activeObatRef && activeAturanRef ? (
+                    <>
+                      <div className="print-target">
+                        <LabelSticker
+                          url={qrUrl}
+                          obat={activeObatRef}
+                          aturan={activeAturanRef}
+                          bahasa={activeEtiket.bahasa}
+                          token={activeEtiket.token}
+                          showTicketCode={settings.showTicketCodeOnSticker}
+                        />
+                      </div>
+
+                      <div className="qr-url-box no-print">
+                        <span className="muted-xs">Tautan QR (token acak tanpa identitas pasien):</span>
+                        <code className="mono">{qrUrl}</code>
+                      </div>
+
+                      <div className="print-actions no-print">
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          onClick={() => window.print()}
+                        >
+                          <Printer size={16} aria-hidden="true" />
+                          <span>Cetak Stiker</span>
+                        </button>
+                        <a className="btn btn-outline" href={`#/e/${activeEtiket.token}`}>
+                          Buka Halaman Pasien
+                        </a>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="empty-sticker no-print">
+                      <p>
+                        Belum ada QR yang dipilih. Dengarkan audio aturan pakai, centang verifikasi,
+                        lalu tekan <strong>Simpan &amp; Generate QR</strong>.
+                      </p>
+                    </div>
+                  )}
+
+                  <p className="field-hint no-print">
+                    Format cetak <strong>50×30 mm</strong> siap dipakai pada printer thermal.
                   </p>
-                </div>
-                <button type="button" className="btn btn-outline btn-xs" onClick={refreshEtikets}>
-                  Muat Ulang
-                </button>
+                </section>
               </div>
 
-              {listLoading ? (
-                <p className="muted-sm">Memuat daftar etiket…</p>
-              ) : listError ? (
-                <div className="alert-danger" role="alert">
-                  {listError}
+              <section className="card ws-card section-gap no-print" aria-labelledby="section-list-title">
+                <div className="panel-title-row">
+                  <div>
+                    <h2 id="section-list-title">Etiket QR Tersimpan ({etikets.length})</h2>
+                    <p className="muted-sm">
+                      Tidak menyimpan nama, NIK, maupun alamat pasien.
+                    </p>
+                  </div>
+                  <button type="button" className="btn btn-outline btn-xs" onClick={refreshEtikets}>
+                    <RefreshCw size={13} aria-hidden="true" />
+                    <span>Muat Ulang</span>
+                  </button>
                 </div>
-              ) : etikets.length === 0 ? (
-                <p className="muted-sm">Belum ada etiket yang dibuat.</p>
-              ) : (
-                <div className="table-wrap">
-                  <table className="data-table">
-                    <thead>
-                      <tr>
-                        <th>Token</th>
-                        <th>Obat</th>
-                        <th>Aturan</th>
-                        <th>Bahasa</th>
-                        <th>Verifikasi</th>
-                        <th>Status</th>
-                        <th className="text-right">Aksi</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {etikets.map((item) => {
-                        const o = obatList.find((x) => x.id === item.obat_id);
-                        const a = aturanList.find((x) => x.id === item.aturan_id);
-                        return (
-                          <tr key={item.token}>
-                            <td className="mono">{item.token.slice(0, 12)}…</td>
-                            <td>
-                              <strong>{o ? `${o.nama} ${o.dosis}` : item.obat_id}</strong>
-                            </td>
-                            <td>{a ? `${a.id} · ${a.frekuensi}` : item.aturan_id}</td>
-                            <td>{BAHASA_LABEL[item.bahasa]}</td>
-                            <td>{item.verified_by_pharmacist ? 'Apoteker' : 'Belum'}</td>
-                            <td>
-                              <span className={item.aktif ? 'status-ok' : 'status-off'}>
-                                {item.aktif ? 'Aktif' : 'Nonaktif'}
-                              </span>
-                            </td>
-                            <td className="text-right row-actions">
-                              <button
-                                type="button"
-                                className="btn-link-inline"
-                                onClick={() => setActiveEtiket(item)}
-                              >
-                                Lihat QR
-                              </button>
-                              {item.aktif && (
-                                <a className="btn-link-inline" href={`#/e/${item.token}`}>
-                                  Pasien
-                                </a>
-                              )}
-                              <button
-                                type="button"
-                                className={`btn-link-inline ${item.aktif ? 'btn-link-danger' : ''}`}
-                                onClick={() => handleToggleAktif(item)}
-                              >
-                                {item.aktif ? 'Nonaktifkan' : 'Aktifkan'}
-                              </button>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </section>
-          </>
-        )}
-      </main>
+
+                {listLoading ? (
+                  <p className="muted-sm" style={{ marginTop: '0.75rem' }}>
+                    Memuat daftar etiket…
+                  </p>
+                ) : listError ? (
+                  <div className="alert-danger" role="alert" style={{ marginTop: '0.75rem' }}>
+                    {listError}
+                  </div>
+                ) : etikets.length === 0 ? (
+                  <p className="muted-sm" style={{ marginTop: '0.75rem' }}>
+                    Belum ada etiket QR yang diterbitkan.
+                  </p>
+                ) : (
+                  <div className="table-wrap">
+                    <table className="data-table">
+                      <thead>
+                        <tr>
+                          <th>Token</th>
+                          <th>Obat</th>
+                          <th>Aturan</th>
+                          <th>Bahasa</th>
+                          <th>Status</th>
+                          <th className="text-right">Aksi</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {etikets.map((item) => {
+                          const o = obatList.find((x) => x.id === item.obat_id);
+                          const a = aturanList.find((x) => x.id === item.aturan_id);
+                          return (
+                            <tr key={item.token}>
+                              <td className="mono">{item.token.slice(0, 10)}…</td>
+                              <td>
+                                <strong>{o ? `${o.nama} ${o.dosis}` : item.obat_id}</strong>
+                              </td>
+                              <td>{a ? `${a.id} · ${a.frekuensi}` : item.aturan_id}</td>
+                              <td>{BAHASA_LABEL[item.bahasa]}</td>
+                              <td>
+                                <span className={item.aktif ? 'status-ok' : 'status-off'}>
+                                  {item.aktif ? 'Aktif' : 'Nonaktif'}
+                                </span>
+                              </td>
+                              <td className="text-right row-actions">
+                                <button
+                                  type="button"
+                                  className="btn-link-inline"
+                                  onClick={() => setActiveEtiket(item)}
+                                >
+                                  Lihat QR
+                                </button>
+                                {item.aktif && (
+                                  <a className="btn-link-inline" href={`#/e/${item.token}`}>
+                                    Pasien
+                                  </a>
+                                )}
+                                <button
+                                  type="button"
+                                  className={`btn-link-inline ${item.aktif ? 'btn-link-danger' : ''}`}
+                                  onClick={() => handleToggleAktif(item)}
+                                >
+                                  {item.aktif ? 'Nonaktifkan' : 'Aktifkan'}
+                                </button>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </section>
+            </>
+          )}
+        </main>
+      </div>
     </div>
   );
 }
