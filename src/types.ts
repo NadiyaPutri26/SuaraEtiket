@@ -1,4 +1,4 @@
-export type BahasaKode = 'jv' | 'su' | 'mad';
+export type BahasaKode = 'id' | 'jv' | 'su' | 'mad';
 
 export type WaktuMakan = 'sebelum' | 'sesudah' | 'saat';
 
@@ -23,6 +23,7 @@ export interface Obat {
   dosis: string;
   bentuk: string;
   aktif: boolean;
+  audio_id_url?: string | null;
   audio_jv_url?: string | null;
   audio_su_url?: string | null;
   audio_mad_url?: string | null;
@@ -39,6 +40,7 @@ export interface AturanPakai {
   waktu_makan: WaktuMakan;
   catatan?: string;
   aktif?: boolean;
+  audio_id_url?: string | null;
   audio_jv_url?: string | null;
   audio_su_url?: string | null;
   audio_mad_url?: string | null;
@@ -69,28 +71,32 @@ export const BAHASA_AKTIF: ReadonlyArray<{
   label: string;
   ringkas: string;
 }> = [
+  { kode: 'id', label: 'Bahasa Indonesia', ringkas: 'Indonesia (id)' },
   { kode: 'jv', label: 'Bahasa Jawa', ringkas: 'Jawa (jv)' },
   { kode: 'su', label: 'Bahasa Sunda', ringkas: 'Sunda (su)' },
   { kode: 'mad', label: 'Bahasa Madura', ringkas: 'Madura (mad)' },
 ];
 
 export const BAHASA_LABEL: Record<BahasaKode, string> = {
+  id: 'Bahasa Indonesia',
   jv: 'Bahasa Jawa',
   su: 'Bahasa Sunda',
   mad: 'Bahasa Madura',
 };
 
 export function isBahasaKode(value: string | null | undefined): value is BahasaKode {
-  return value === 'jv' || value === 'su' || value === 'mad';
+  return value === 'id' || value === 'jv' || value === 'su' || value === 'mad';
 }
 
 export function getAturanText(aturan: AturanPakai, bahasa: BahasaKode): string {
   const raw =
-    bahasa === 'jv'
-      ? aturan.teks_jv
-      : bahasa === 'su'
-        ? aturan.teks_su
-        : aturan.teks_mad;
+    bahasa === 'id'
+      ? aturan.teks_id
+      : bahasa === 'jv'
+        ? aturan.teks_jv
+        : bahasa === 'su'
+          ? aturan.teks_su
+          : aturan.teks_mad;
   return String(raw ?? aturan.teks_id ?? '');
 }
 
@@ -113,24 +119,27 @@ export function getAudioPath(bahasa: BahasaKode, id: string): string {
 }
 
 export function getItemAudioUrl(
-  item: Pick<Obat, 'id' | 'audio_jv_url' | 'audio_su_url' | 'audio_mad_url'>,
+  item: Pick<Obat, 'id' | 'audio_id_url' | 'audio_jv_url' | 'audio_su_url' | 'audio_mad_url'>,
   bahasa: BahasaKode
 ): string {
   const cloudUrl =
-    bahasa === 'jv'
-      ? item.audio_jv_url
-      : bahasa === 'su'
-        ? item.audio_su_url
-        : item.audio_mad_url;
+    bahasa === 'id'
+      ? item.audio_id_url
+      : bahasa === 'jv'
+        ? item.audio_jv_url
+        : bahasa === 'su'
+          ? item.audio_su_url
+          : item.audio_mad_url;
   if (isSafeAudioUrl(cloudUrl)) return cloudUrl.trim();
   return getAudioPath(bahasa, item.id);
 }
 
 export function hasCloudAudio(
-  item: Pick<Obat, 'audio_jv_url' | 'audio_su_url' | 'audio_mad_url'>
+  item: Pick<Obat, 'audio_id_url' | 'audio_jv_url' | 'audio_su_url' | 'audio_mad_url'>
 ): boolean {
   return Boolean(
-    isSafeAudioUrl(item.audio_jv_url) ||
+    isSafeAudioUrl(item.audio_id_url) ||
+      isSafeAudioUrl(item.audio_jv_url) ||
       isSafeAudioUrl(item.audio_su_url) ||
       isSafeAudioUrl(item.audio_mad_url)
   );

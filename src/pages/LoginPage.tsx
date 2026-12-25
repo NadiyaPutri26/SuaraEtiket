@@ -156,8 +156,8 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
             Workspace Apoteker <span className="accent-orange">SuaraEtiket</span>
           </h1>
           <p className="lead-text">
-            Kelola katalog obat 3 bahasa, verifikasi audio Jawa, Sunda, dan Madura, lalu cetak
-            stiker QR 50×30 mm langsung dari database Supabase.
+            Kelola katalog obat 4 bahasa, verifikasi audio Indonesia, Jawa, Sunda, dan Madura, lalu
+            cetak stiker QR 50×30 mm langsung dari database Supabase.
           </p>
 
           <p className="muted-sm">

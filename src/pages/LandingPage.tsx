@@ -5,8 +5,11 @@ import serviceQrImg from '../assets/images/service_qr_thermal_1798196506532.jpg'
 import servicePasienImg from '../assets/images/service_tampilan_pasien_1798196505994.jpg';
 import aboutClinicImg from '../assets/images/about_modern_clinic_1798041179217.jpg';
 
+import type { Obat } from '../types';
+
 interface LandingPageProps {
   isAuthenticated: boolean;
+  obatList: Obat[];
   onGoToAuth: (mode?: 'login' | 'register') => void;
   onGoToDashboard: () => void;
 }
@@ -50,6 +53,7 @@ function ArrowRightIcon({ className }: { className?: string }) {
 
 export function LandingPage({
   isAuthenticated,
+  obatList,
   onGoToAuth,
   onGoToDashboard,
 }: LandingPageProps) {
@@ -70,7 +74,7 @@ export function LandingPage({
       bgClass: 'media-lime',
     },
     {
-      title: 'Audio 3 Bahasa',
+      title: 'Audio 4 Bahasa',
       href: isAuthenticated ? '#/apoteker' : '#/login',
       img: serviceAudioImg,
       alt: 'Speaker putih kecil memancarkan gelombang suara lembut di samping botol obat',
@@ -111,6 +115,9 @@ export function LandingPage({
             <button type="button" className="nav-item" onClick={() => scrollToSection('layanan')}>
               Layanan
             </button>
+            <button type="button" className="nav-item" onClick={() => scrollToSection('obat')}>
+              Obat
+            </button>
             <button type="button" className="nav-item" onClick={() => scrollToSection('tentang')}>
               Tentang
             </button>
@@ -134,8 +141,8 @@ export function LandingPage({
                 Etiket Obat Bersuara <span className="accent-orange">Lebih Jelas</span>
               </h1>
               <p className="hero-subtitle">
-                Aturan minum obat dalam suara bahasa Jawa, Sunda, dan Madura dengan ikon waktu
-                besar serta stiker QR terverifikasi apoteker.
+                Aturan minum obat dalam suara bahasa Indonesia, Jawa, Sunda, dan Madura dengan ikon
+                waktu besar serta stiker QR terverifikasi apoteker.
               </p>
               <div className="hero-cta-row">
                 <button
@@ -183,7 +190,7 @@ export function LandingPage({
                     <path d="M15.5 8.5a5 5 0 0 1 0 7" />
                   </svg>
                 </span>
-                <strong>Audio 3 Bahasa</strong>
+                <strong>Audio 4 Bahasa</strong>
               </div>
               <div className="benefit-cell">
                 <span className="benefit-icon" aria-hidden="true">
@@ -244,6 +251,46 @@ export function LandingPage({
           </div>
         </section>
 
+        <section id="obat" className="section-block section-obat">
+          <div className="container">
+            <div className="section-heading-center">
+              <div className="section-kicker-row">
+                <span className="kicker-line" aria-hidden="true" />
+                <span className="section-kicker">Katalog Terdaftar</span>
+                <span className="kicker-line" aria-hidden="true" />
+              </div>
+              <h2>Obat Layanan Primer yang Sudah Terdaftar</h2>
+              <p className="obat-section-sub">
+                Cakupan purwarupa berfokus pada 10–15 jenis obat umum dan penyakit kronis yang
+                lazim diresepkan di fasilitas layanan primer.
+              </p>
+            </div>
+
+            {obatList.length === 0 ? (
+              <div className="obat-empty-box" role="status">
+                <p>
+                  Belum ada obat aktif yang terbaca dari database Supabase. Jalankan seed daftar
+                  obat di <code>supabase/schema.sql</code> atau tambahkan lewat dashboard apoteker.
+                </p>
+              </div>
+            ) : (
+              <div className="obat-grid" aria-label={`Daftar ${obatList.length} obat terdaftar`}>
+                {obatList.map((item) => (
+                  <article key={item.id} className="obat-item-card">
+                    <span className="obat-code mono">{item.id}</span>
+                    <div className="obat-info">
+                      <strong className="obat-name">{item.nama}</strong>
+                      <span className="obat-meta">
+                        {item.dosis} · {item.bentuk}
+                      </span>
+                    </div>
+                  </article>
+                ))}
+              </div>
+            )}
+          </div>
+        </section>
+
         <section id="tentang" className="section-block section-about">
           <div className="container">
             <div className="about-grid">
@@ -254,7 +301,7 @@ export function LandingPage({
                 </div>
                 <h2 className="about-title">Alur Singkat yang Menjaga Keamanan Obat</h2>
                 <p className="about-text">
-                  Apoteker masuk, mengelola katalog obat dan aturan pakai dalam 3 bahasa,
+                  Apoteker masuk, mengelola katalog obat dan aturan pakai dalam 4 bahasa,
                   mendengarkan kedua klip audio, lalu mencetak stiker QR 50×30 mm tanpa menyimpan
                   nama atau NIK pasien. Pasien cukup memindai QR dan menekan tombol Putar.
                 </p>
@@ -288,16 +335,16 @@ export function LandingPage({
 
             <div className="stats-bar" aria-label="Ringkasan kapabilitas layanan">
               <div className="stat-cell">
-                <strong className="stat-number">3</strong>
-                <span className="stat-label">Bahasa (Jawa, Sunda, Madura)</span>
+                <strong className="stat-number">{obatList.length}</strong>
+                <span className="stat-label">Obat Terdaftar (Layanan Primer)</span>
+              </div>
+              <div className="stat-cell">
+                <strong className="stat-number">4</strong>
+                <span className="stat-label">Bahasa (ID, Jawa, Sunda, Madura)</span>
               </div>
               <div className="stat-cell">
                 <strong className="stat-number">50×30 mm</strong>
                 <span className="stat-label">Stiker Thermal QR</span>
-              </div>
-              <div className="stat-cell">
-                <strong className="stat-number">100%</strong>
-                <span className="stat-label">Verifikasi Apoteker</span>
               </div>
               <div className="stat-cell">
                 <strong className="stat-number">0 PII</strong>
@@ -321,6 +368,9 @@ export function LandingPage({
             </button>
             <button type="button" className="footer-link" onClick={() => scrollToSection('layanan')}>
               Layanan
+            </button>
+            <button type="button" className="footer-link" onClick={() => scrollToSection('obat')}>
+              Obat
             </button>
             <button type="button" className="footer-link" onClick={() => scrollToSection('tentang')}>
               Tentang

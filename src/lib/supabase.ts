@@ -183,6 +183,7 @@ function normalizeObatRow(row: Record<string, unknown>): Obat {
     dosis: String(row.dosis ?? ''),
     bentuk: String(row.bentuk ?? ''),
     aktif: row.aktif !== false,
+    audio_id_url: row.audio_id_url ? String(row.audio_id_url) : null,
     audio_jv_url: row.audio_jv_url ? String(row.audio_jv_url) : null,
     audio_su_url: row.audio_su_url ? String(row.audio_su_url) : null,
     audio_mad_url: row.audio_mad_url ? String(row.audio_mad_url) : null,
@@ -201,6 +202,7 @@ function normalizeAturanRow(row: Record<string, unknown>): AturanPakai {
     waktu_makan: normalizeWaktuMakan(row.waktu_makan),
     catatan: row.catatan ? String(row.catatan) : '',
     aktif: row.aktif !== false,
+    audio_id_url: row.audio_id_url ? String(row.audio_id_url) : null,
     audio_jv_url: row.audio_jv_url ? String(row.audio_jv_url) : null,
     audio_su_url: row.audio_su_url ? String(row.audio_su_url) : null,
     audio_mad_url: row.audio_mad_url ? String(row.audio_mad_url) : null,
@@ -232,14 +234,16 @@ export async function fetchMasterData(includeInactive = false): Promise<{
 
     let oQuery = supabase
       .from('obat')
-      .select('id, nama, dosis, bentuk, aktif, audio_jv_url, audio_su_url, audio_mad_url, created_at')
+      .select(
+        'id, nama, dosis, bentuk, aktif, audio_id_url, audio_jv_url, audio_su_url, audio_mad_url, created_at'
+      )
       .order('id');
     if (!includeInactive) oQuery = oQuery.eq('aktif', true);
 
     let aQuery = supabase
       .from('aturan_pakai')
       .select(
-        'id, teks_id, teks_jv, teks_su, teks_mad, frekuensi, waktu_makan, catatan, aktif, audio_jv_url, audio_su_url, audio_mad_url, created_at'
+        'id, teks_id, teks_jv, teks_su, teks_mad, frekuensi, waktu_makan, catatan, aktif, audio_id_url, audio_jv_url, audio_su_url, audio_mad_url, created_at'
       )
       .order('id');
     if (!includeInactive) aQuery = aQuery.eq('aktif', true);
@@ -252,12 +256,23 @@ export async function fetchMasterData(includeInactive = false): Promise<{
     if (oRes.error && oRes.error.message.toLowerCase().includes('audio_')) {
       let oFallback = supabase
         .from('obat')
-        .select('id, nama, dosis, bentuk, aktif, created_at')
+        .select('id, nama, dosis, bentuk, aktif, audio_jv_url, audio_su_url, audio_mad_url, created_at')
         .order('id');
       if (!includeInactive) oFallback = oFallback.eq('aktif', true);
       const fb = await oFallback;
-      if (fb.error) throw fb.error;
-      obatRows = (fb.data as Array<Record<string, unknown>>) || [];
+      if (fb.error && fb.error.message.toLowerCase().includes('audio_')) {
+        let oBasic = supabase
+          .from('obat')
+          .select('id, nama, dosis, bentuk, aktif, created_at')
+          .order('id');
+        if (!includeInactive) oBasic = oBasic.eq('aktif', true);
+        const fb2 = await oBasic;
+        if (fb2.error) throw fb2.error;
+        obatRows = (fb2.data as Array<Record<string, unknown>>) || [];
+      } else {
+        if (fb.error) throw fb.error;
+        obatRows = (fb.data as Array<Record<string, unknown>>) || [];
+      }
     } else {
       if (oRes.error) throw oRes.error;
       obatRows = (oRes.data as Array<Record<string, unknown>>) || [];
@@ -372,11 +387,13 @@ export interface ObatWritePayload {
   bentuk: string;
   aktif?: boolean;
   audio?: {
+    id?: AudioSourceInput;
     jv?: AudioSourceInput;
     su?: AudioSourceInput;
     mad?: AudioSourceInput;
   };
   existingUrls?: {
+    audio_id_url?: string | null;
     audio_jv_url?: string | null;
     audio_su_url?: string | null;
     audio_mad_url?: string | null;
@@ -388,7 +405,8 @@ export async function upsertObat(payload: ObatWritePayload, isEdit: boolean): Pr
   const safeId = sanitizeStorageId(payload.id);
   if (!safeId) throw new Error('Kode obat hanya boleh berisi huruf, angka, atau tanda hubung.');
 
-  const [jvUrl, suUrl, madUrl] = await Promise.all([
+  const [idUrl, jvUrl, suUrl, madUrl] = await Promise.all([
+    uploadAudioMp3('id', safeId, payload.audio?.id),
     uploadAudioMp3('jv', safeId, payload.audio?.jv),
     uploadAudioMp3('su', safeId, payload.audio?.su),
     uploadAudioMp3('mad', safeId, payload.audio?.mad),
@@ -400,24 +418,19 @@ export async function upsertObat(payload: ObatWritePayload, isEdit: boolean): Pr
     dosis: payload.dosis.trim(),
     bentuk: payload.bentuk.trim(),
     aktif: payload.aktif !== false,
+    audio_id_url: idUrl ?? payload.existingUrls?.audio_id_url ?? null,
     audio_jv_url: jvUrl ?? payload.existingUrls?.audio_jv_url ?? null,
     audio_su_url: suUrl ?? payload.existingUrls?.audio_su_url ?? null,
     audio_mad_url: madUrl ?? payload.existingUrls?.audio_mad_url ?? null,
     updated_at: new Date().toISOString(),
   };
 
+  const selectCols =
+    'id, nama, dosis, bentuk, aktif, audio_id_url, audio_jv_url, audio_su_url, audio_mad_url, created_at';
+
   const query = isEdit
-    ? client
-        .from('obat')
-        .update(row)
-        .eq('id', safeId)
-        .select('id, nama, dosis, bentuk, aktif, audio_jv_url, audio_su_url, audio_mad_url, created_at')
-        .single()
-    : client
-        .from('obat')
-        .insert(row)
-        .select('id, nama, dosis, bentuk, aktif, audio_jv_url, audio_su_url, audio_mad_url, created_at')
-        .single();
+    ? client.from('obat').update(row).eq('id', safeId).select(selectCols).single()
+    : client.from('obat').insert(row).select(selectCols).single();
 
   const { data, error } = await query;
   if (error || !data) {
@@ -460,11 +473,13 @@ export interface AturanWritePayload {
   teks_mad: string;
   aktif?: boolean;
   audio?: {
+    id?: AudioSourceInput;
     jv?: AudioSourceInput;
     su?: AudioSourceInput;
     mad?: AudioSourceInput;
   };
   existingUrls?: {
+    audio_id_url?: string | null;
     audio_jv_url?: string | null;
     audio_su_url?: string | null;
     audio_mad_url?: string | null;
@@ -479,7 +494,8 @@ export async function upsertAturanPakai(
   const safeId = sanitizeStorageId(payload.id);
   if (!safeId) throw new Error('Kode aturan pakai hanya boleh berisi huruf, angka, atau tanda hubung.');
 
-  const [jvUrl, suUrl, madUrl] = await Promise.all([
+  const [idUrl, jvUrl, suUrl, madUrl] = await Promise.all([
+    uploadAudioMp3('id', safeId, payload.audio?.id),
     uploadAudioMp3('jv', safeId, payload.audio?.jv),
     uploadAudioMp3('su', safeId, payload.audio?.su),
     uploadAudioMp3('mad', safeId, payload.audio?.mad),
@@ -495,6 +511,7 @@ export async function upsertAturanPakai(
     teks_su: payload.teks_su.trim(),
     teks_mad: payload.teks_mad.trim(),
     aktif: payload.aktif !== false,
+    audio_id_url: idUrl ?? payload.existingUrls?.audio_id_url ?? null,
     audio_jv_url: jvUrl ?? payload.existingUrls?.audio_jv_url ?? null,
     audio_su_url: suUrl ?? payload.existingUrls?.audio_su_url ?? null,
     audio_mad_url: madUrl ?? payload.existingUrls?.audio_mad_url ?? null,
@@ -502,7 +519,7 @@ export async function upsertAturanPakai(
   };
 
   const selectCols =
-    'id, teks_id, teks_jv, teks_su, teks_mad, frekuensi, waktu_makan, catatan, aktif, audio_jv_url, audio_su_url, audio_mad_url, created_at';
+    'id, teks_id, teks_jv, teks_su, teks_mad, frekuensi, waktu_makan, catatan, aktif, audio_id_url, audio_jv_url, audio_su_url, audio_mad_url, created_at';
 
   const query = isEdit
     ? client.from('aturan_pakai').update(row).eq('id', safeId).select(selectCols).single()

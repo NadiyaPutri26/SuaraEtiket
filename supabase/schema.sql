@@ -64,6 +64,7 @@ create table if not exists public.obat (
   dosis text not null,
   bentuk text not null,
   aktif boolean not null default true,
+  audio_id_url text,
   audio_jv_url text,
   audio_su_url text,
   audio_mad_url text,
@@ -71,6 +72,7 @@ create table if not exists public.obat (
   updated_at timestamptz not null default now()
 );
 
+alter table public.obat add column if not exists audio_id_url text;
 alter table public.obat add column if not exists audio_jv_url text;
 alter table public.obat add column if not exists audio_su_url text;
 alter table public.obat add column if not exists audio_mad_url text;
@@ -87,6 +89,7 @@ create table if not exists public.aturan_pakai (
   waktu_makan text not null check (waktu_makan in ('sebelum', 'sesudah', 'saat')),
   catatan text not null default '',
   aktif boolean not null default true,
+  audio_id_url text,
   audio_jv_url text,
   audio_su_url text,
   audio_mad_url text,
@@ -96,6 +99,7 @@ create table if not exists public.aturan_pakai (
 
 alter table public.aturan_pakai add column if not exists catatan text not null default '';
 alter table public.aturan_pakai add column if not exists aktif boolean not null default true;
+alter table public.aturan_pakai add column if not exists audio_id_url text;
 alter table public.aturan_pakai add column if not exists audio_jv_url text;
 alter table public.aturan_pakai add column if not exists audio_su_url text;
 alter table public.aturan_pakai add column if not exists audio_mad_url text;
@@ -107,13 +111,16 @@ create table if not exists public.etiket (
   faskes_id text not null references public.faskes(id),
   obat_id text not null references public.obat(id),
   aturan_id text not null references public.aturan_pakai(id),
-  bahasa text not null check (bahasa in ('jv', 'su', 'mad')),
+  bahasa text not null check (bahasa in ('id', 'jv', 'su', 'mad')),
   verified_by_pharmacist boolean not null check (verified_by_pharmacist = true),
   verified_at timestamptz not null default now(),
   dibuat_oleh uuid not null default auth.uid(),
   aktif boolean not null default true,
   created_at timestamptz not null default now()
 );
+
+alter table public.etiket drop constraint if exists etiket_bahasa_check;
+alter table public.etiket add constraint etiket_bahasa_check check (bahasa in ('id', 'jv', 'su', 'mad'));
 
 create index if not exists idx_etiket_dibuat_oleh on public.etiket(dibuat_oleh, created_at desc);
 create index if not exists idx_etiket_aktif on public.etiket(aktif) where aktif = true;
@@ -263,7 +270,7 @@ create policy "Apoteker unggah audio MP3"
   to authenticated
   with check (
     bucket_id = 'audio'
-    and (storage.foldername(name))[1] in ('jv', 'su', 'mad')
+    and (storage.foldername(name))[1] in ('id', 'jv', 'su', 'mad')
   );
 
 drop policy if exists "Apoteker perbarui audio MP3" on storage.objects;
@@ -272,11 +279,11 @@ create policy "Apoteker perbarui audio MP3"
   to authenticated
   using (
     bucket_id = 'audio'
-    and (storage.foldername(name))[1] in ('jv', 'su', 'mad')
+    and (storage.foldername(name))[1] in ('id', 'jv', 'su', 'mad')
   )
   with check (
     bucket_id = 'audio'
-    and (storage.foldername(name))[1] in ('jv', 'su', 'mad')
+    and (storage.foldername(name))[1] in ('id', 'jv', 'su', 'mad')
   );
 
 -- Seed Awal (hanya diisi jika tabel masih kosong)
@@ -285,9 +292,23 @@ insert into public.faskes (id, nama, kode_faskes) values
 on conflict (id) do nothing;
 
 insert into public.obat (id, nama, dosis, bentuk, aktif) values
+  -- Obat umum (layanan primer)
   ('01', 'Parasetamol', '500 mg', 'Tablet', true),
   ('02', 'Amoksisilin', '500 mg', 'Kapsul', true),
-  ('03', 'Antasida', '200 mg', 'Tablet kunyah', true)
+  ('03', 'Antasida DOEN', '200 mg', 'Tablet kunyah', true),
+  ('04', 'Ibuprofen', '400 mg', 'Tablet', true),
+  ('05', 'Cetirizine', '10 mg', 'Tablet', true),
+  ('06', 'Omeprazole', '20 mg', 'Kapsul', true),
+  ('07', 'Ambroxol', '30 mg', 'Tablet', true),
+  -- Obat penyakit kronis (layanan primer)
+  ('08', 'Amlodipine', '5 mg', 'Tablet', true),
+  ('09', 'Captopril', '25 mg', 'Tablet', true),
+  ('10', 'Metformin', '500 mg', 'Tablet', true),
+  ('11', 'Glimepiride', '2 mg', 'Tablet', true),
+  ('12', 'Simvastatin', '20 mg', 'Tablet', true),
+  ('13', 'Furosemide', '40 mg', 'Tablet', true),
+  ('14', 'Salbutamol', '4 mg', 'Tablet', true),
+  ('15', 'Allopurinol', '100 mg', 'Tablet', true)
 on conflict (id) do nothing;
 
 insert into public.aturan_pakai (id, teks_id, teks_jv, teks_su, teks_mad, frekuensi, waktu_makan, catatan, aktif) values

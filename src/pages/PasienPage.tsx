@@ -307,8 +307,12 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
         <section className="patient-script" aria-label="Teks aturan pakai obat">
           <span className="script-label">Aturan Pakai ({BAHASA_LABEL[bahasa]})</span>
           <p className="patient-script-main">{regionalText}</p>
-          <span className="script-label">Bahasa Indonesia</span>
-          <p className="patient-script-id">{aturan.teks_id}</p>
+          {bahasa !== 'id' && (
+            <>
+              <span className="script-label">Bahasa Indonesia</span>
+              <p className="patient-script-id">{aturan.teks_id}</p>
+            </>
+          )}
         </section>
 
         <footer className="patient-foot">

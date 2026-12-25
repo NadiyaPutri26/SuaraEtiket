@@ -61,6 +61,17 @@ const BENTUK_OPTIONS = [
 
 function createEmptyLangMap(): Record<BahasaKode, LangAudioState> {
   return {
+    id: {
+      text: '',
+      base64: '',
+      uploadedFile: null,
+      uploadedPreviewUrl: '',
+      existingUrl: null,
+      sizeBytes: 0,
+      loading: false,
+      stale: false,
+      error: '',
+    },
     jv: {
       text: '',
       base64: '',
@@ -136,7 +147,7 @@ export function CatalogManager({
     [aturanFrekuensi, aturanWaktuMakan, aturanCatatan]
   );
 
-  // Audio & terjemahan 3 bahasa
+  // Audio & terjemahan 4 bahasa (Indonesia, Jawa, Sunda, Madura)
   const [langMap, setLangMap] = useState<Record<BahasaKode, LangAudioState>>(createEmptyLangMap);
   const [translating, setTranslating] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -267,6 +278,11 @@ export function CatalogManager({
     setObatDosis(item.dosis);
     setObatBentuk(item.bentuk);
     setLangMap({
+      id: {
+        ...createEmptyLangMap().id,
+        text: `${item.nama} ${item.dosis}, ${item.bentuk}`,
+        existingUrl: item.audio_id_url ?? null,
+      },
       jv: {
         ...createEmptyLangMap().jv,
         text: `${item.nama} ${item.dosis}, ${item.bentuk}`,
@@ -298,6 +314,11 @@ export function CatalogManager({
     setAturanWaktuMakan(item.waktu_makan);
     setAturanCatatan(item.catatan ?? '');
     setLangMap({
+      id: {
+        ...createEmptyLangMap().id,
+        text: item.teks_id,
+        existingUrl: item.audio_id_url ?? null,
+      },
       jv: {
         ...createEmptyLangMap().jv,
         text: item.teks_jv,
@@ -439,7 +460,7 @@ export function CatalogManager({
     }
 
     setTranslating(true);
-    setStatusMsg('Menerjemahkan ke Bahasa Jawa, Sunda, dan Madura…');
+    setStatusMsg('Menyiapkan naskah Bahasa Indonesia, Jawa, Sunda, dan Madura…');
 
     try {
       const translated = await translateCatalogText(
@@ -460,6 +481,7 @@ export function CatalogManager({
       );
 
       setLangMap((prev) => ({
+        id: { ...prev.id, text: translated.teks_id, base64: '', stale: false, error: '' },
         jv: { ...prev.jv, text: translated.teks_jv, base64: '', stale: false, error: '' },
         su: { ...prev.su, text: translated.teks_su, base64: '', stale: false, error: '' },
         mad: { ...prev.mad, text: translated.teks_mad, base64: '', stale: false, error: '' },
@@ -467,6 +489,7 @@ export function CatalogManager({
       setTranslating(false);
 
       const texts: Record<BahasaKode, string> = {
+        id: translated.teks_id,
         jv: translated.teks_jv,
         su: translated.teks_su,
         mad: translated.teks_mad,
@@ -479,12 +502,12 @@ export function CatalogManager({
         if (ok) okCount += 1;
       }
 
-      if (okCount === 3) {
-        setStatusMsg('Selesai. Tinjau teks & putar ketiga audio MP3 sebelum menyimpan.');
+      if (okCount === BAHASA_AKTIF.length) {
+        setStatusMsg('Selesai. Tinjau teks & putar keempat audio MP3 sebelum menyimpan.');
       } else {
         setStatusMsg('');
         setErrorMsg(
-          `${okCount} dari 3 MP3 berhasil dibuat. Klik Buat Ulang Audio pada bahasa yang belum selesai.`
+          `${okCount} dari ${BAHASA_AKTIF.length} MP3 berhasil dibuat. Klik Buat Ulang Audio pada bahasa yang belum selesai.`
         );
       }
     } catch (err) {
@@ -504,12 +527,14 @@ export function CatalogManager({
 
     try {
       const audioPayload = {
+        id: langMap.id.uploadedFile || langMap.id.base64 || null,
         jv: langMap.jv.uploadedFile || langMap.jv.base64 || null,
         su: langMap.su.uploadedFile || langMap.su.base64 || null,
         mad: langMap.mad.uploadedFile || langMap.mad.base64 || null,
       };
 
       const existingUrls = {
+        audio_id_url: langMap.id.existingUrl,
         audio_jv_url: langMap.jv.existingUrl,
         audio_su_url: langMap.su.existingUrl,
         audio_mad_url: langMap.mad.existingUrl,
@@ -541,7 +566,7 @@ export function CatalogManager({
             frekuensi: aturanFrekuensi,
             waktu_makan: aturanWaktuMakan,
             catatan: aturanCatatan.trim(),
-            teks_id: aturanTeksId,
+            teks_id: langMap.id.text.trim() || aturanTeksId,
             teks_jv: langMap.jv.text.trim(),
             teks_su: langMap.su.text.trim(),
             teks_mad: langMap.mad.text.trim(),
@@ -844,7 +869,7 @@ export function CatalogManager({
                 disabled={isBusy}
               >
                 {translating
-                  ? 'Menerjemahkan 3 Bahasa…'
+                  ? 'Menyiapkan 4 Bahasa…'
                   : isAnyAudioLoading
                     ? 'Membuat Audio MP3…'
                     : 'Terjemahkan & Buat Audio MP3'}
@@ -867,10 +892,10 @@ export function CatalogManager({
           )}
         </div>
 
-        {/* Tahap 2: Bahasa Jawa, Sunda, Madura & Audio MP3 */}
+        {/* Tahap 2: Bahasa Indonesia, Jawa, Sunda, Madura & Audio MP3 */}
         <div className="catalog-step-block">
           <h3 className="catalog-step-title">
-            2. Teks &amp; Audio MP3 (Jawa, Sunda, Madura)
+            2. Teks &amp; Audio MP3 (Indonesia, Jawa, Sunda, Madura)
           </h3>
 
           <div className="catalog-lang-grid">
@@ -976,7 +1001,7 @@ export function CatalogManager({
               disabled={isBusy}
             />
             <span>
-              Data {formKind === 'obat' ? 'obat' : 'aturan pakai'}, teks 3 bahasa, dan audio sudah
+              Data {formKind === 'obat' ? 'obat' : 'aturan pakai'}, teks 4 bahasa, dan audio sudah
               saya periksa sebelum disimpan.
             </span>
           </label>
@@ -1037,7 +1062,17 @@ export function CatalogManager({
 
       {/* Tabel CRUD Obat */}
       <section className="card" aria-labelledby="catalog-obat-list-title">
-        <h2 id="catalog-obat-list-title">Daftar Obat ({filteredObat.length})</h2>
+        <div className="panel-title-row">
+          <div>
+            <h2 id="catalog-obat-list-title">
+              Daftar Obat Terdaftar ({filteredObat.length})
+            </h2>
+            <p className="muted-sm">
+              Cakupan purwarupa: 10–15 jenis obat umum dan penyakit kronis di fasilitas layanan
+              primer.
+            </p>
+          </div>
+        </div>
         <div className="table-wrap">
           <table className="data-table">
             <thead>

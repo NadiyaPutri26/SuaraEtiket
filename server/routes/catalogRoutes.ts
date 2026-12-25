@@ -83,7 +83,7 @@ catalogRoutes.post('/generate-audio', requirePharmacist, async (req: Request, re
   const text = cleanText(body.text, 420);
 
   if (!isBahasaKode(bahasa)) {
-    res.status(400).json({ error: 'Kode bahasa tidak valid (gunakan jv, su, atau mad).' });
+    res.status(400).json({ error: 'Kode bahasa tidak valid (gunakan id, jv, su, atau mad).' });
     return;
   }
 

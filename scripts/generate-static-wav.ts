@@ -3,7 +3,7 @@ import fs from 'node:fs/promises';
 import path from 'node:path';
 import { GoogleGenAI } from '@google/genai';
 
-type LangCode = 'jv' | 'su' | 'mad';
+type LangCode = 'id' | 'jv' | 'su' | 'mad';
 type RuleCode = 'A1' | 'A2' | 'A3' | 'A4';
 
 const apiKey = String(process.env.GEMINI_API_KEY ?? '').trim();
@@ -21,12 +21,19 @@ const audioAi = new GoogleGenAI({
 });
 
 const STYLES: Record<LangCode, string> = {
+  id: 'Read strictly verbatim in clear, standard Indonesian (Bahasa Indonesia baku) with warm, calm, slightly slow pronunciation like a friendly pharmacist explaining dosage instructions to a patient. Do not translate, add, or omit any words.',
   jv: 'Read strictly verbatim with an authentic native Javanese (Bahasa Jawa) accent and pronunciation: natural rounded Javanese vowels, clear articulation of "telu ping", "rong ping", "sepisan", "sakwise", and "sakdurunge". Warm, calm, slightly slow pace like a pharmacist speaking clearly to a patient. Do not translate, add, or omit any words.',
   su: 'Read strictly verbatim with an authentic native Sundanese (Bahasa Sunda Priangan) accent and pronunciation: genuine Sundanese "eu" vowel sound in words like "jeung", "peuting", and "sanggeus", and melodic Sundanese intonation. Warm, calm, slightly slow pace like a pharmacist speaking clearly to a patient. Do not translate, add, or omit any words.',
   mad: 'Read strictly verbatim with an authentic native Madurese (Bahasa Madura) accent and pronunciation: crisp Madurese cadence and geminate consonants in "tello", "settong", "saellana", "satengnga", and "sabellunna", and natural pronunciation of "E enom", "laggu", "ban malem", and "ngakan". Warm, calm, slightly slow pace like a pharmacist speaking clearly to a patient. Do not translate, add, or omit any words.',
 };
 
 const SCRIPTS: Record<LangCode, Record<RuleCode, string>> = {
+  id: {
+    A1: 'Diminum tiga kali sehari, satu tablet, sesudah makan.',
+    A2: 'Diminum dua kali sehari, satu tablet, pagi dan malam sesudah makan.',
+    A3: 'Diminum satu kali sehari, satu tablet, pagi sesudah makan.',
+    A4: 'Diminum tiga kali sehari, satu tablet, setengah jam sebelum makan.',
+  },
   jv: {
     A1: 'Diombe telu ping sedina, siji tablet, sakwise mangan.',
     A2: 'Diombe rong ping sedina, siji tablet, esuk lan bengi sakwise mangan.',
@@ -92,7 +99,7 @@ async function generateOne(lang: LangCode, code: RuleCode, text: string): Promis
 }
 
 async function main() {
-  const langs: LangCode[] = ['jv', 'su', 'mad'];
+  const langs: LangCode[] = ['id', 'jv', 'su', 'mad'];
   const codes: RuleCode[] = ['A1', 'A2', 'A3', 'A4'];
 
   for (const lang of langs) {

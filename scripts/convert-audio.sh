@@ -3,7 +3,7 @@ set -euo pipefail
 
 SRC_ROOT="${1:-audio_src}"
 OUT_ROOT="public/audio"
-LANGS=("jv" "su" "mad")
+LANGS=("id" "jv" "su" "mad")
 CODES=("A1" "A2" "A3" "A4")
 TEMPO_FILTER=""
 
@@ -53,5 +53,5 @@ for lang in "${LANGS[@]}"; do
 done
 
 echo ""
-echo "Selesai: ${converted}/12 file dikonversi, ${missing} sumber belum tersedia."
+echo "Selesai: ${converted}/16 file dikonversi, ${missing} sumber belum tersedia."
 [[ "${missing}" -eq 0 ]] || exit 1

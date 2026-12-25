@@ -142,6 +142,7 @@ export function App() {
     await signOutPharmacist();
     setSession(null);
     setProfile(null);
+    await refreshMasterData(false);
     navigateHash('#/');
   }
 
@@ -196,6 +197,7 @@ export function App() {
       ) : (
         <LandingPage
           isAuthenticated={isAuthenticated}
+          obatList={obatList.filter((o) => o.aktif)}
           onGoToAuth={(mode = 'login') =>
             navigateHash(mode === 'register' ? '#/login?mode=register' : '#/login')
           }

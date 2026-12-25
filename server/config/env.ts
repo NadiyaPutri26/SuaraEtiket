@@ -2,7 +2,7 @@ import 'dotenv/config';
 import { GoogleGenAI } from '@google/genai';
 import { createClient } from '@supabase/supabase-js';
 
-export type BahasaKode = 'jv' | 'su' | 'mad';
+export type BahasaKode = 'id' | 'jv' | 'su' | 'mad';
 
 export const PORT = Number(process.env.PORT) || 3000;
 export const IS_PROD = process.env.NODE_ENV === 'production';
@@ -42,6 +42,10 @@ export const supabaseAuthVerifier =
     : null;
 
 export const LANGUAGE_META: Record<BahasaKode, { name: string; register: string }> = {
+  id: {
+    name: 'Bahasa Indonesia',
+    register: 'Bahasa Indonesia baku yang hangat, jelas, dan mudah dipahami pasien',
+  },
   jv: {
     name: 'Bahasa Jawa',
     register: 'Krama Alus yang sopan, sederhana, dan mudah dipahami pasien lanjut usia',
@@ -57,7 +61,7 @@ export const LANGUAGE_META: Record<BahasaKode, { name: string; register: string 
 };
 
 export function isBahasaKode(value: unknown): value is BahasaKode {
-  return value === 'jv' || value === 'su' || value === 'mad';
+  return value === 'id' || value === 'jv' || value === 'su' || value === 'mad';
 }
 
 export function cleanText(value: unknown, maxLen: number): string {

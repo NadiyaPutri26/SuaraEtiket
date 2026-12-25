@@ -3,6 +3,7 @@ import type { BahasaKode, WaktuMakan } from '../types';
 
 export interface TranslationResult {
   source: string;
+  teks_id: string;
   teks_jv: string;
   teks_su: string;
   teks_mad: string;

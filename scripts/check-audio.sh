@@ -2,7 +2,7 @@
 set -euo pipefail
 
 OUT_ROOT="public/audio"
-LANGS=("jv" "su" "mad")
+LANGS=("id" "jv" "su" "mad")
 CODES=("A1" "A2" "A3" "A4")
 
 HAS_FFPROBE=0
@@ -12,7 +12,7 @@ ok=0
 fail=0
 extra=0
 
-echo "=== Audit Kelengkapan 12 Audio Statis SuaraEtiket ==="
+echo "=== Audit Kelengkapan 16 Audio Statis SuaraEtiket ==="
 for lang in "${LANGS[@]}"; do
   dir="${OUT_ROOT}/${lang}"
   for code in "${CODES[@]}"; do
@@ -55,7 +55,7 @@ for lang in "${LANGS[@]}"; do
     while IFS= read -r item; do
       base=$(basename "${item}")
       if [[ "${base}" != ".gitkeep" && ! "${base}" =~ ^A[1-4]\.mp3$ ]]; then
-        echo "[CEK]        File di luar target 12 aturan pakai: ${item}"
+        echo "[CEK]        File di luar target 16 aturan pakai: ${item}"
         extra=$((extra + 1))
       fi
     done < <(find "${dir}" -maxdepth 1 -type f | sort)
@@ -63,5 +63,5 @@ for lang in "${LANGS[@]}"; do
 done
 
 echo ""
-echo "Ringkasan: ${ok}/12 OK | ${fail} bermasalah | ${extra} file luar target."
+echo "Ringkasan: ${ok}/16 OK | ${fail} bermasalah | ${extra} file luar target."
 [[ "${fail}" -eq 0 ]] || exit 1
