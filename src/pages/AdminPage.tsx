@@ -502,21 +502,6 @@ export function AdminPage({
               <span className="ws-pharmacist-name">{userEmail}</span>
             </div>
           </div>
-          <div className="ws-header-right">
-            <button
-              type="button"
-              className="btn btn-outline btn-xs"
-              onClick={loadAllData}
-              title="Perbarui data laporan & maintenance"
-            >
-              <RefreshCw size={13} className={loadingData ? 'animate-spin' : ''} />
-              <span>Segarkan</span>
-            </button>
-            <button type="button" className="btn btn-outline btn-xs" onClick={onSignOut}>
-              <LogOut size={13} aria-hidden="true" />
-              <span>Keluar</span>
-            </button>
-          </div>
         </header>
 
         <main className="ws-content" id="konten-utama">
@@ -642,7 +627,9 @@ export function AdminPage({
                 {/* List of Reports */}
                 {filteredLaporan.length === 0 ? (
                   <div className="empty-state" style={{ padding: '2.5rem 1rem', textAlign: 'center' }}>
-                    <p className="muted-sm">Tidak ada laporan yang sesuai dengan filter.</p>
+                    <p className="muted-sm">
+                      {loadingData ? 'Memuat data laporan…' : 'Tidak ada laporan yang sesuai dengan filter.'}
+                    </p>
                   </div>
                 ) : (
                   <div className="stack-md">
@@ -827,16 +814,22 @@ export function AdminPage({
 
                 {filteredMaintenance.length === 0 ? (
                   <div className="empty-state" style={{ padding: '2.5rem 1rem', textAlign: 'center' }}>
-                    <p className="muted-sm">Belum ada tugas maintenance yang terdaftar untuk filter ini.</p>
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      onClick={handleOpenNewMaintenance}
-                      style={{ marginTop: '0.75rem' }}
-                    >
-                      <Plus size={14} />
-                      <span>Buat Tugas Maintenance Baru</span>
-                    </button>
+                    <p className="muted-sm">
+                      {loadingData
+                        ? 'Memuat tugas maintenance…'
+                        : 'Belum ada tugas maintenance yang terdaftar untuk filter ini.'}
+                    </p>
+                    {!loadingData && (
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={handleOpenNewMaintenance}
+                        style={{ marginTop: '0.75rem' }}
+                      >
+                        <Plus size={14} />
+                        <span>Buat Tugas Maintenance Baru</span>
+                      </button>
+                    )}
                   </div>
                 ) : (
                   <div className="stack-md">
