@@ -42,8 +42,7 @@ type ParsedRoute =
   | { view: 'home' }
   | { view: 'login'; mode: 'login' | 'register' }
   | { view: 'workspace'; section: WorkspaceView }
-  | { view: 'pasien'; token: string }
-  | { view: 'admin' };
+  | { view: 'pasien'; token: string };
 
 const LAST_ACTIVE_KEY = 'suaraetiket_last_active';
 const TWELVE_HOURS_MS = 12 * 60 * 60 * 1000;
@@ -54,15 +53,11 @@ function parseHashRoute(rawHash: string): ParsedRoute {
     const token = decodeURIComponent(pathname.slice(3)).split('/')[0].trim();
     if (token) return { view: 'pasien', token };
   }
-  if (pathname === '/admin' || pathname.startsWith('/admin/')) {
-    return { view: 'admin' };
-  }
 
   const cleaned = rawHash.replace(/^#/, '') || '/';
   const [pathPart, queryPart = ''] = cleaned.split('?');
   const path = pathPart.startsWith('/') ? pathPart : `/${pathPart}`;
 
-  if (path === '/admin') return { view: 'admin' };
   if (path === '/login') {
     const params = new URLSearchParams(queryPart);
     const mode = params.get('mode') === 'register' ? 'register' : 'login';
@@ -338,13 +333,13 @@ function AppContent({
 
   const namaApoteker = profile?.nama_apoteker || metaNamaApoteker || session?.user.email || '';
   const namaInstansi = (profile?.nama_instansi || metaNamaInstansi || '').trim();
-  const needsOnboarding = Boolean(session && profileLoaded && !namaInstansi);
-
   const isAdminUser = Boolean(
     session?.user.email === 'admin@suaraetiket.id' ||
+      session?.user.email === 'hoshinohana258@gmail.com' ||
       profile?.peran === 'admin' ||
       session?.user.user_metadata?.peran === 'admin'
   );
+  const needsOnboarding = Boolean(session && profileLoaded && !isAdminUser && !namaInstansi);
 
   if (!dataReady || !authReady || (session && !profileLoaded)) {
     return (
@@ -365,10 +360,10 @@ function AppContent({
           token={route.token}
           onSubmitToken={(tok) => navigateHash(`#/e/${encodeURIComponent(tok)}`)}
         />
-      ) : route.view === 'admin' ? (
+      ) : session ? (
         isAdminUser ? (
           <AdminPage
-            userEmail={session?.user.email ?? 'admin@suaraetiket.id'}
+            userEmail={session.user.email ?? 'admin@suaraetiket.id'}
             faskesList={faskesList}
             obatList={obatList}
             aturanList={aturanList}
@@ -377,25 +372,7 @@ function AppContent({
             onSignOut={handleSignOut}
             onNotify={handleNotify}
           />
-        ) : (
-          (() => {
-            useEffect(() => {
-              showToast({
-                tone: 'error',
-                title: 'Akses Ditolak',
-                message: 'Halaman administrator hanya dapat diakses oleh akun admin.',
-              });
-              navigateHash('#/beranda');
-            }, []);
-            return (
-              <main className="loading-screen" role="status">
-                <p>Mengarahkan ke Beranda…</p>
-              </main>
-            );
-          })()
-        )
-      ) : route.view === 'workspace' && session ? (
-        needsOnboarding ? (
+        ) : needsOnboarding ? (
           <ProfilPage
             userId={session.user.id}
             userEmail={session.user.email ?? ''}
@@ -408,7 +385,7 @@ function AppContent({
           />
         ) : (
           <ApotekerPage
-            activeView={route.section}
+            activeView={route.view === 'workspace' ? route.section : 'beranda'}
             onNavigateView={(section) => navigateHash(sectionToHash(section))}
             faskesList={faskesList}
             obatList={obatList}
