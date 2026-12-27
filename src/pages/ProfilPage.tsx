@@ -8,6 +8,10 @@ interface ProfilPageProps {
   userEmail: string;
   profile: PharmacistProfile | null;
   fallbackNamaApoteker: string;
+  fallbackNamaInstansi?: string;
+  fallbackNomorSipa?: string;
+  fallbackTeleponInstansi?: string;
+  fallbackAlamatInstansi?: string;
   onboardingMode?: boolean;
   onProfileSaved: (updated: PharmacistProfile) => void;
   onNotify?: (input: {
@@ -24,6 +28,10 @@ export function ProfilPage({
   userEmail,
   profile,
   fallbackNamaApoteker,
+  fallbackNamaInstansi = '',
+  fallbackNomorSipa = '',
+  fallbackTeleponInstansi = '',
+  fallbackAlamatInstansi = '',
   onboardingMode = false,
   onProfileSaved,
   onNotify,
@@ -32,10 +40,16 @@ export function ProfilPage({
   const [namaApoteker, setNamaApoteker] = useState(
     profile?.nama_apoteker || fallbackNamaApoteker || ''
   );
-  const [nomorSipa, setNomorSipa] = useState(profile?.nomor_sipa || '');
-  const [namaInstansi, setNamaInstansi] = useState(profile?.nama_instansi || '');
-  const [alamatInstansi, setAlamatInstansi] = useState(profile?.alamat_instansi || '');
-  const [teleponInstansi, setTeleponInstansi] = useState(profile?.telepon_instansi || '');
+  const [nomorSipa, setNomorSipa] = useState(profile?.nomor_sipa || fallbackNomorSipa || '');
+  const [namaInstansi, setNamaInstansi] = useState(
+    profile?.nama_instansi || fallbackNamaInstansi || ''
+  );
+  const [alamatInstansi, setAlamatInstansi] = useState(
+    profile?.alamat_instansi || fallbackAlamatInstansi || ''
+  );
+  const [teleponInstansi, setTeleponInstansi] = useState(
+    profile?.telepon_instansi || fallbackTeleponInstansi || ''
+  );
 
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -43,11 +57,18 @@ export function ProfilPage({
 
   useEffect(() => {
     setNamaApoteker(profile?.nama_apoteker || fallbackNamaApoteker || '');
-    setNomorSipa(profile?.nomor_sipa || '');
-    setNamaInstansi(profile?.nama_instansi || '');
-    setAlamatInstansi(profile?.alamat_instansi || '');
-    setTeleponInstansi(profile?.telepon_instansi || '');
-  }, [profile, fallbackNamaApoteker]);
+    setNomorSipa(profile?.nomor_sipa || fallbackNomorSipa || '');
+    setNamaInstansi(profile?.nama_instansi || fallbackNamaInstansi || '');
+    setAlamatInstansi(profile?.alamat_instansi || fallbackAlamatInstansi || '');
+    setTeleponInstansi(profile?.telepon_instansi || fallbackTeleponInstansi || '');
+  }, [
+    profile,
+    fallbackNamaApoteker,
+    fallbackNamaInstansi,
+    fallbackNomorSipa,
+    fallbackTeleponInstansi,
+    fallbackAlamatInstansi,
+  ]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();

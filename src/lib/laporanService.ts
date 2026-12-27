@@ -106,7 +106,7 @@ export async function fetchLaporanList(): Promise<LaporanUser[]> {
         .select('*')
         .order('created_at', { ascending: false });
 
-      if (!error && Array.isArray(data) && data.length > 0) {
+      if (!error && Array.isArray(data)) {
         saveStoredLaporan(data as LaporanUser[]);
         return data as LaporanUser[];
       }
@@ -217,7 +217,7 @@ export async function fetchMaintenanceList(): Promise<MaintenanceItem[]> {
         .select('*')
         .order('created_at', { ascending: false });
 
-      if (!error && Array.isArray(data) && data.length > 0) {
+      if (!error && Array.isArray(data)) {
         saveStoredMaintenance(data as MaintenanceItem[]);
         return data as MaintenanceItem[];
       }

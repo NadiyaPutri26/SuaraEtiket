@@ -4,8 +4,32 @@ import { createClient } from '@supabase/supabase-js';
 
 export type BahasaKode = 'id' | 'jv' | 'su' | 'mad';
 
-export const PORT = Number(process.env.PORT) || 3000;
 export const IS_PROD = process.env.NODE_ENV === 'production';
+
+function readCliArg(flag: string): string | undefined {
+  const args = process.argv.slice(2);
+  for (let i = 0; i < args.length; i += 1) {
+    const arg = args[i];
+    if (arg === flag && args[i + 1]) return args[i + 1];
+    if (arg.startsWith(`${flag}=`)) return arg.slice(flag.length + 1);
+  }
+  return undefined;
+}
+
+const cliPortRaw = readCliArg('--port');
+const cliPort = cliPortRaw ? Number(cliPortRaw) : NaN;
+const envPort = Number(process.env.PORT);
+
+export const PORT =
+  Number.isInteger(cliPort) && cliPort > 0 && cliPort <= 65535
+    ? cliPort
+    : IS_PROD && Number.isInteger(envPort) && envPort > 0 && envPort <= 65535
+      ? envPort
+      : Number.isInteger(envPort) && envPort > 0 && envPort <= 65535 && envPort !== 8080
+        ? envPort
+        : 3000;
+
+export const HOST = readCliArg('--host') || '0.0.0.0';
 
 export const GEMINI_API_KEY = String(process.env.GEMINI_API_KEY ?? '').trim();
 export const SUPABASE_URL = String(process.env.SUPABASE_URL || process.env.VITE_SUPABASE_URL || '').trim();

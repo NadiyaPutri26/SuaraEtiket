@@ -248,6 +248,7 @@ function AppContent({
         recordLoginSession(nextSession.user.email);
       }
       if (nextSession?.user.id) {
+        setProfileLoaded(false);
         loadAccountContext(nextSession.user.id);
         refreshMasterData(true);
       } else {
@@ -330,16 +331,30 @@ function AppContent({
     '';
   const metaNamaInstansi =
     (session?.user.user_metadata?.nama_instansi as string | undefined) || '';
+  const metaNomorSipa =
+    (session?.user.user_metadata?.nomor_sipa as string | undefined) || '';
+  const metaTeleponInstansi =
+    (session?.user.user_metadata?.telepon_instansi as string | undefined) || '';
+  const metaAlamatInstansi =
+    (session?.user.user_metadata?.alamat_instansi as string | undefined) || '';
 
   const namaApoteker = profile?.nama_apoteker || metaNamaApoteker || session?.user.email || '';
   const namaInstansi = (profile?.nama_instansi || metaNamaInstansi || '').trim();
+  const nomorSipa = (profile?.nomor_sipa || metaNomorSipa || '').trim();
+  const teleponInstansi = (profile?.telepon_instansi || metaTeleponInstansi || '').trim();
+  const alamatInstansi = (profile?.alamat_instansi || metaAlamatInstansi || '').trim();
   const isAdminUser = Boolean(
     session?.user.email === 'admin@suaraetiket.id' ||
       session?.user.email === 'hoshinohana258@gmail.com' ||
       profile?.peran === 'admin' ||
       session?.user.user_metadata?.peran === 'admin'
   );
-  const needsOnboarding = Boolean(session && profileLoaded && !isAdminUser && !namaInstansi);
+  const needsOnboarding = Boolean(
+    session &&
+      profileLoaded &&
+      !isAdminUser &&
+      (!namaInstansi || !nomorSipa || !teleponInstansi || !alamatInstansi)
+  );
 
   if (!dataReady || !authReady || (session && !profileLoaded)) {
     return (
@@ -378,6 +393,10 @@ function AppContent({
             userEmail={session.user.email ?? ''}
             profile={profile}
             fallbackNamaApoteker={metaNamaApoteker}
+            fallbackNamaInstansi={metaNamaInstansi}
+            fallbackNomorSipa={metaNomorSipa}
+            fallbackTeleponInstansi={metaTeleponInstansi}
+            fallbackAlamatInstansi={metaAlamatInstansi}
             onboardingMode
             onProfileSaved={(updated) => setProfile(updated)}
             onNotify={handleNotify}

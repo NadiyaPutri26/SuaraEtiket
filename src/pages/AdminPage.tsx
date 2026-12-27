@@ -95,6 +95,14 @@ export function AdminPage({
   const [resolvingMnt, setResolvingMnt] = useState<MaintenanceItem | null>(null);
   const [resolusiText, setResolusiText] = useState('');
 
+  // Modal Konfirmasi Hapus (aman di dalam iframe)
+  const [pendingDelete, setPendingDelete] = useState<{
+    type: 'laporan' | 'maintenance';
+    id: string;
+    label: string;
+  } | null>(null);
+  const [deletingItem, setDeletingItem] = useState(false);
+
   // Utilitas Server
   const [checkingDb, setCheckingDb] = useState(false);
   const [dbStatus, setDbStatus] = useState<'idle' | 'ok' | 'error'>('idle');
@@ -285,24 +293,15 @@ export function AdminPage({
     }
   }
 
-  // Hapus maintenance
-  async function handleDeleteMaintenance(id: string) {
-    if (!window.confirm(`Hapus tugas maintenance [${id}] dari sistem?`)) return;
-    try {
-      await deleteMaintenance(id);
-      await loadAllData();
-      onNotify({
-        kategori: 'sistem',
-        judul: 'Maintenance Dihapus',
-        pesan: `Tugas ${id} berhasil dihapus.`,
-        tone: 'info',
-      });
-    } catch {
-      // ignore
-    }
+  function handleDeleteMaintenance(id: string) {
+    const target = maintenanceList.find((m) => m.id === id);
+    setPendingDelete({
+      type: 'maintenance',
+      id,
+      label: target ? `[${target.id}] ${target.judul}` : id,
+    });
   }
 
-  // Ubah status laporan manual
   async function handleUpdateLaporanStatus(id: string, status: LaporanStatus) {
     try {
       await updateLaporanStatus(id, status);
@@ -314,24 +313,57 @@ export function AdminPage({
         tone: 'info',
       });
     } catch {
-      // ignore
+      onNotify({
+        kategori: 'sistem',
+        judul: 'Gagal Memperbarui Status',
+        pesan: 'Tidak dapat memperbarui status laporan.',
+        tone: 'error',
+      });
     }
   }
 
-  // Hapus laporan
-  async function handleDeleteLaporan(id: string) {
-    if (!window.confirm(`Hapus laporan [${id}] dari sistem?`)) return;
+  function handleDeleteLaporan(id: string) {
+    const target = laporanList.find((l) => l.id === id);
+    setPendingDelete({
+      type: 'laporan',
+      id,
+      label: target ? `[${target.id}] ${target.topik}` : id,
+    });
+  }
+
+  async function handleConfirmDelete() {
+    if (!pendingDelete) return;
+    setDeletingItem(true);
     try {
-      await deleteLaporan(id);
-      await loadAllData();
+      if (pendingDelete.type === 'maintenance') {
+        await deleteMaintenance(pendingDelete.id);
+        await loadAllData();
+        onNotify({
+          kategori: 'sistem',
+          judul: 'Maintenance Dihapus',
+          pesan: `Tugas ${pendingDelete.id} berhasil dihapus.`,
+          tone: 'info',
+        });
+      } else {
+        await deleteLaporan(pendingDelete.id);
+        await loadAllData();
+        onNotify({
+          kategori: 'sistem',
+          judul: 'Laporan Dihapus',
+          pesan: `Laporan ${pendingDelete.id} telah dihapus.`,
+          tone: 'info',
+        });
+      }
+      setPendingDelete(null);
+    } catch {
       onNotify({
         kategori: 'sistem',
-        judul: 'Laporan Dihapus',
-        pesan: `Laporan ${id} telah dihapus.`,
-        tone: 'info',
+        judul: 'Gagal Menghapus Data',
+        pesan: 'Terjadi kendala saat menghapus data. Coba lagi.',
+        tone: 'error',
       });
-    } catch {
-      // ignore
+    } finally {
+      setDeletingItem(false);
     }
   }
 
@@ -765,18 +797,20 @@ export function AdminPage({
 
                 <div className="admin-toolbar-row" style={{ marginTop: '0.5rem' }}>
                   <div style={{ minWidth: '280px', flex: '1 1 280px', maxWidth: '420px' }}>
-                    <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
-                      <Search
-                        size={15}
-                        style={{ position: 'absolute', left: '10px', color: 'var(--ink-muted)' }}
-                      />
-                      <input
-                        type="text"
-                        placeholder="Cari judul maintenance atau solusi…"
-                        value={searchMnt}
-                        onChange={(e) => setSearchMnt(e.target.value)}
-                        style={{ paddingLeft: '32px' }}
-                      />
+                    <div className="field" style={{ margin: 0 }}>
+                      <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
+                        <Search
+                          size={15}
+                          style={{ position: 'absolute', left: '10px', color: 'var(--ink-muted)' }}
+                        />
+                        <input
+                          type="text"
+                          placeholder="Cari judul maintenance atau solusi…"
+                          value={searchMnt}
+                          onChange={(e) => setSearchMnt(e.target.value)}
+                          style={{ paddingLeft: '32px' }}
+                        />
+                      </div>
                     </div>
                   </div>
 
@@ -971,7 +1005,7 @@ export function AdminPage({
                   <h2 id="rekap-section-title">Rekapitulasi Platform &amp; Log Aktivitas</h2>
                 </div>
 
-                <div className="kpi-strip" style={{ marginTop: '0.75rem', marginBottom: '0.5rem' }}>
+                <div className="kpi-strip admin-kpi-strip" style={{ marginTop: '0.75rem', marginBottom: '0.5rem' }}>
                   <div className="kpi-item">
                     <span className="kpi-label">Faskes / Apotek</span>
                     <strong className="kpi-value">{faskesList.length}</strong>
@@ -1281,6 +1315,55 @@ export function AdminPage({
                     </button>
                   </div>
                 </form>
+              </div>
+            </div>
+          )}
+
+          {pendingDelete && (
+            <div className="qr-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-delete-title">
+              <div className="qr-modal-card" style={{ maxWidth: '460px', width: '100%' }}>
+                <div className="qr-modal-head">
+                  <div>
+                    <h2 id="modal-delete-title">
+                      {pendingDelete.type === 'maintenance' ? 'Hapus Tugas Maintenance' : 'Hapus Laporan Pengguna'}
+                    </h2>
+                    <p className="muted-xs" style={{ marginTop: '0.2rem' }}>
+                      Tindakan ini tidak dapat dibatalkan.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    className="modal-close-btn"
+                    onClick={() => setPendingDelete(null)}
+                    aria-label="Tutup dialog"
+                  >
+                    <X size={18} />
+                  </button>
+                </div>
+
+                <p className="muted-sm" style={{ margin: 0, color: 'var(--ink)' }}>
+                  Yakin ingin menghapus <strong>{pendingDelete.label}</strong> dari daftar sistem?
+                </p>
+
+                <div className="save-actions">
+                  <button
+                    type="button"
+                    className="btn btn-danger"
+                    onClick={handleConfirmDelete}
+                    disabled={deletingItem}
+                  >
+                    <Trash2 size={15} />
+                    <span>{deletingItem ? 'Menghapus…' : 'Ya, Hapus'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => setPendingDelete(null)}
+                    disabled={deletingItem}
+                  >
+                    Batal
+                  </button>
+                </div>
               </div>
             </div>
           )}

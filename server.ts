@@ -2,7 +2,7 @@ import express, { type Request, type Response } from 'express';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
-import { IS_PROD, PORT } from './server/config/env.ts';
+import { HOST, IS_PROD, PORT } from './server/config/env.ts';
 import { catalogRoutes } from './server/routes/catalogRoutes.ts';
 import { healthRoutes } from './server/routes/healthRoutes.ts';
 import { preferenceRoutes } from './server/routes/preferenceRoutes.ts';
@@ -39,9 +39,20 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`SuaraEtiket server berjalan di http://localhost:${PORT}`);
+  const server = app.listen(PORT, HOST, () => {
+    console.log(`SuaraEtiket server berjalan di http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   });
+
+  server.on('error', (err) => {
+    console.error('Server gagal mendengarkan pada port:', err);
+    process.exit(1);
+  });
+
+  const shutdown = () => {
+    server.close(() => process.exit(0));
+  };
+  process.once('SIGTERM', shutdown);
+  process.once('SIGINT', shutdown);
 }
 
 startServer().catch((err) => {
