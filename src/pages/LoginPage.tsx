@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import {
   isSupabaseConfigured,
   resendConfirmationEmail,
@@ -35,14 +35,36 @@ function GoogleIcon() {
   );
 }
 
+const REGISTER_DRAFT_KEY = 'suaraetiket_draft_register';
+
+interface RegisterDraft {
+  namaApoteker: string;
+  namaInstansi: string;
+  nomorSipa: string;
+  teleponInstansi: string;
+  alamatInstansi: string;
+  email: string;
+}
+
+function readRegisterDraft(): RegisterDraft | null {
+  try {
+    const raw = sessionStorage.getItem(REGISTER_DRAFT_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as RegisterDraft;
+  } catch {
+    return null;
+  }
+}
+
 export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPageProps) {
+  const initialDraft = readRegisterDraft();
   const [mode, setMode] = useState<'login' | 'register'>(initialMode);
-  const [namaApoteker, setNamaApoteker] = useState('');
-  const [namaInstansi, setNamaInstansi] = useState('');
-  const [nomorSipa, setNomorSipa] = useState('');
-  const [teleponInstansi, setTeleponInstansi] = useState('');
-  const [alamatInstansi, setAlamatInstansi] = useState('');
-  const [email, setEmail] = useState('');
+  const [namaApoteker, setNamaApoteker] = useState(initialDraft?.namaApoteker ?? '');
+  const [namaInstansi, setNamaInstansi] = useState(initialDraft?.namaInstansi ?? '');
+  const [nomorSipa, setNomorSipa] = useState(initialDraft?.nomorSipa ?? '');
+  const [teleponInstansi, setTeleponInstansi] = useState(initialDraft?.teleponInstansi ?? '');
+  const [alamatInstansi, setAlamatInstansi] = useState(initialDraft?.alamatInstansi ?? '');
+  const [email, setEmail] = useState(initialDraft?.email ?? '');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
@@ -50,6 +72,27 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
   const [successMsg, setSuccessMsg] = useState('');
   const [showResend, setShowResend] = useState(false);
   const [resendLoading, setResendLoading] = useState(false);
+
+  useEffect(() => {
+    try {
+      const payload: RegisterDraft = {
+        namaApoteker,
+        namaInstansi,
+        nomorSipa,
+        teleponInstansi,
+        alamatInstansi,
+        email,
+      };
+      const hasAny = Object.values(payload).some((val) => val.trim().length > 0);
+      if (hasAny) {
+        sessionStorage.setItem(REGISTER_DRAFT_KEY, JSON.stringify(payload));
+      } else {
+        sessionStorage.removeItem(REGISTER_DRAFT_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }, [namaApoteker, namaInstansi, nomorSipa, teleponInstansi, alamatInstansi, email]);
 
   function switchMode(nextMode: 'login' | 'register') {
     setMode(nextMode);
@@ -120,6 +163,11 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
           cleanAlamat
         );
         if (result.needsEmailConfirmation) {
+          try {
+            sessionStorage.removeItem(REGISTER_DRAFT_KEY);
+          } catch {
+            // ignore
+          }
           setSuccessMsg(
             'Pendaftaran berhasil. Silakan cek kotak masuk atau folder spam email Anda untuk mengonfirmasi akun sebelum masuk.'
           );
@@ -127,6 +175,11 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
           setShowResend(true);
           setPassword('');
         } else {
+          try {
+            sessionStorage.removeItem(REGISTER_DRAFT_KEY);
+          } catch {
+            // ignore
+          }
           onLoginSuccess();
         }
       }

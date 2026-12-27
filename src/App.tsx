@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import {
   clearAllNotifikasi,
@@ -122,10 +122,22 @@ function AppContent({
   const [aturanList, setAturanList] = useState<AturanPakai[]>([]);
   const [notifications, setNotifications] = useState<NotifikasiItem[]>([]);
   const [dataReady, setDataReady] = useState<boolean>(false);
+  const loadedUserIdRef = useRef<string | null>(null);
 
-  // Inactivity timeout tracking (12 hours)
   const handleSignOut = useCallback(async () => {
+    loadedUserIdRef.current = null;
     clearNonEssentialUiStorage();
+    try {
+      sessionStorage.removeItem('suaraetiket_draft_kontak');
+      sessionStorage.removeItem('suaraetiket_draft_register');
+      if (typeof sessionStorage !== 'undefined') {
+        Object.keys(sessionStorage)
+          .filter((k) => k.startsWith('suaraetiket_draft_profil_'))
+          .forEach((k) => sessionStorage.removeItem(k));
+      }
+    } catch {
+      // ignore
+    }
     await signOutPharmacist('local');
     setSession(null);
     setProfile(null);
@@ -164,8 +176,9 @@ function AppContent({
       window.addEventListener(ev, updateActiveTime, { passive: true });
     }
 
+    const hasSession = Boolean(session?.user.id);
     const interval = setInterval(() => {
-      if (!session) return;
+      if (!hasSession) return;
       try {
         const lastRaw = localStorage.getItem(LAST_ACTIVE_KEY);
         const last = lastRaw ? Number(lastRaw) : Date.now();
@@ -188,7 +201,7 @@ function AppContent({
       }
       clearInterval(interval);
     };
-  }, [session, handleSignOut, showToast]);
+  }, [session?.user.id, handleSignOut, showToast]);
 
   useEffect(() => {
     const onHashChange = () => {
@@ -223,16 +236,18 @@ function AppContent({
     getCurrentSession()
       .then(async (current) => {
         if (!active) return;
+        const currentUid = current?.user.id ?? null;
+        loadedUserIdRef.current = currentUid;
         setSession(current);
         if (current?.user.email) {
           recordLoginSession(current.user.email);
         }
-        if (current?.user.id) {
-          await loadAccountContext(current.user.id);
+        if (currentUid) {
+          await loadAccountContext(currentUid);
         } else {
           setProfileLoaded(true);
         }
-        await refreshMasterData(Boolean(current));
+        await refreshMasterData(Boolean(currentUid));
       })
       .finally(() => {
         if (active) {
@@ -241,17 +256,41 @@ function AppContent({
         }
       });
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+    const { data: sub } = supabase.auth.onAuthStateChange((event, nextSession) => {
       if (!active) return;
-      setSession(nextSession);
-      if (nextSession?.user.email) {
-        recordLoginSession(nextSession.user.email);
+      const nextUid = nextSession?.user.id ?? null;
+
+      if (event === 'TOKEN_REFRESHED' || (nextUid && nextUid === loadedUserIdRef.current)) {
+        setSession((prev) => {
+          if (
+            prev &&
+            nextSession &&
+            prev.access_token === nextSession.access_token &&
+            prev.user.id === nextSession.user.id
+          ) {
+            return prev;
+          }
+          return nextSession;
+        });
+        return;
       }
-      if (nextSession?.user.id) {
+
+      if (event === 'INITIAL_SESSION' && nextUid === loadedUserIdRef.current) {
+        return;
+      }
+
+      if (nextUid) {
+        loadedUserIdRef.current = nextUid;
+        setSession(nextSession);
+        if (nextSession?.user.email) {
+          recordLoginSession(nextSession.user.email);
+        }
         setProfileLoaded(false);
-        loadAccountContext(nextSession.user.id);
+        loadAccountContext(nextUid);
         refreshMasterData(true);
       } else {
+        loadedUserIdRef.current = null;
+        setSession(null);
         setProfile(null);
         setNotifications([]);
         setProfileLoaded(true);
@@ -315,7 +354,17 @@ function AppContent({
   }
 
   async function handleGlobalSignOut() {
+    loadedUserIdRef.current = null;
     clearNonEssentialUiStorage();
+    try {
+      sessionStorage.removeItem('suaraetiket_draft_kontak');
+      sessionStorage.removeItem('suaraetiket_draft_register');
+      Object.keys(sessionStorage)
+        .filter((k) => k.startsWith('suaraetiket_draft_profil_'))
+        .forEach((k) => sessionStorage.removeItem(k));
+    } catch {
+      // ignore
+    }
     setSession(null);
     setProfile(null);
     setNotifications([]);

@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { Mail, MessageCircle, Instagram, Clock, Send, CheckCircle2 } from 'lucide-react';
 import type { NotifikasiKategori, LaporanUser } from '../types';
 import { createLaporan } from '../lib/laporanService';
@@ -25,22 +25,56 @@ const DEV_CONTACT = {
   hours: 'Senin–Jumat, 08.00–16.00 WIB',
 };
 
+const KONTAK_DRAFT_KEY = 'suaraetiket_draft_kontak';
+
+interface KontakDraft {
+  name: string;
+  instansi: string;
+  replyContact: string;
+  topic: string;
+  message: string;
+}
+
+function readKontakDraft(): KontakDraft | null {
+  try {
+    const raw = sessionStorage.getItem(KONTAK_DRAFT_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as KontakDraft;
+  } catch {
+    return null;
+  }
+}
+
 export function KontakPage({
   defaultName = '',
   defaultInstansi = '',
   defaultEmail = '',
   onNotify,
 }: KontakPageProps) {
-  const [name, setName] = useState(defaultName);
-  const [instansi, setInstansi] = useState(defaultInstansi);
-  const [replyContact, setReplyContact] = useState(defaultEmail);
-  const [topic, setTopic] = useState('Kendala audio atau cetak QR');
-  const [message, setMessage] = useState('');
+  const initialDraft = readKontakDraft();
+  const [name, setName] = useState(initialDraft?.name ?? defaultName);
+  const [instansi, setInstansi] = useState(initialDraft?.instansi ?? defaultInstansi);
+  const [replyContact, setReplyContact] = useState(initialDraft?.replyContact ?? defaultEmail);
+  const [topic, setTopic] = useState(initialDraft?.topic ?? 'Kendala audio atau cetak QR');
+  const [message, setMessage] = useState(initialDraft?.message ?? '');
   const [errorMsg, setErrorMsg] = useState('');
   const [mailtoUrl, setMailtoUrl] = useState('');
   const [waUrl, setWaUrl] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [submittedReport, setSubmittedReport] = useState<LaporanUser | null>(null);
+
+  useEffect(() => {
+    try {
+      if (message.trim() || name !== defaultName || instansi !== defaultInstansi || replyContact !== defaultEmail) {
+        const draft: KontakDraft = { name, instansi, replyContact, topic, message };
+        sessionStorage.setItem(KONTAK_DRAFT_KEY, JSON.stringify(draft));
+      } else {
+        sessionStorage.removeItem(KONTAK_DRAFT_KEY);
+      }
+    } catch {
+      // ignore
+    }
+  }, [name, instansi, replyContact, topic, message, defaultName, defaultInstansi, defaultEmail]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -68,6 +102,12 @@ export function KontakPage({
       });
 
       setSubmittedReport(created);
+      setMessage('');
+      try {
+        sessionStorage.removeItem(KONTAK_DRAFT_KEY);
+      } catch {
+        // ignore
+      }
 
       const fullBody = [
         `ID Laporan: ${created.id}`,

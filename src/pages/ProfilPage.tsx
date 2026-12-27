@@ -1,7 +1,25 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Save, Building2, UserRound, LogOut } from 'lucide-react';
 import { updatePharmacistProfile } from '../lib/supabase';
 import type { NotifikasiKategori, PharmacistProfile } from '../types';
+
+interface ProfileDraft {
+  namaApoteker: string;
+  nomorSipa: string;
+  namaInstansi: string;
+  alamatInstansi: string;
+  teleponInstansi: string;
+}
+
+function readProfileDraft(key: string): ProfileDraft | null {
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return null;
+    return JSON.parse(raw) as ProfileDraft;
+  } catch {
+    return null;
+  }
+}
 
 interface ProfilPageProps {
   userId: string;
@@ -37,18 +55,24 @@ export function ProfilPage({
   onNotify,
   onSignOut,
 }: ProfilPageProps) {
+  const draftKey = `suaraetiket_draft_profil_${userId}`;
+  const initialDraft = readProfileDraft(draftKey);
+  const isDirtyRef = useRef(Boolean(initialDraft));
+
   const [namaApoteker, setNamaApoteker] = useState(
-    profile?.nama_apoteker || fallbackNamaApoteker || ''
+    initialDraft?.namaApoteker ?? (profile?.nama_apoteker || fallbackNamaApoteker || '')
   );
-  const [nomorSipa, setNomorSipa] = useState(profile?.nomor_sipa || fallbackNomorSipa || '');
+  const [nomorSipa, setNomorSipa] = useState(
+    initialDraft?.nomorSipa ?? (profile?.nomor_sipa || fallbackNomorSipa || '')
+  );
   const [namaInstansi, setNamaInstansi] = useState(
-    profile?.nama_instansi || fallbackNamaInstansi || ''
+    initialDraft?.namaInstansi ?? (profile?.nama_instansi || fallbackNamaInstansi || '')
   );
   const [alamatInstansi, setAlamatInstansi] = useState(
-    profile?.alamat_instansi || fallbackAlamatInstansi || ''
+    initialDraft?.alamatInstansi ?? (profile?.alamat_instansi || fallbackAlamatInstansi || '')
   );
   const [teleponInstansi, setTeleponInstansi] = useState(
-    profile?.telepon_instansi || fallbackTeleponInstansi || ''
+    initialDraft?.teleponInstansi ?? (profile?.telepon_instansi || fallbackTeleponInstansi || '')
   );
 
   const [saving, setSaving] = useState(false);
@@ -56,12 +80,14 @@ export function ProfilPage({
   const [successMsg, setSuccessMsg] = useState('');
 
   useEffect(() => {
+    if (isDirtyRef.current) return;
     setNamaApoteker(profile?.nama_apoteker || fallbackNamaApoteker || '');
     setNomorSipa(profile?.nomor_sipa || fallbackNomorSipa || '');
     setNamaInstansi(profile?.nama_instansi || fallbackNamaInstansi || '');
     setAlamatInstansi(profile?.alamat_instansi || fallbackAlamatInstansi || '');
     setTeleponInstansi(profile?.telepon_instansi || fallbackTeleponInstansi || '');
   }, [
+    userId,
     profile,
     fallbackNamaApoteker,
     fallbackNamaInstansi,
@@ -69,6 +95,22 @@ export function ProfilPage({
     fallbackTeleponInstansi,
     fallbackAlamatInstansi,
   ]);
+
+  useEffect(() => {
+    if (!isDirtyRef.current) return;
+    try {
+      const payload: ProfileDraft = {
+        namaApoteker,
+        nomorSipa,
+        namaInstansi,
+        alamatInstansi,
+        teleponInstansi,
+      };
+      sessionStorage.setItem(draftKey, JSON.stringify(payload));
+    } catch {
+      // ignore
+    }
+  }, [draftKey, namaApoteker, nomorSipa, namaInstansi, alamatInstansi, teleponInstansi]);
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -113,6 +155,12 @@ export function ProfilPage({
         telepon_instansi: cleanTelp,
         nomor_sipa: cleanSipa,
       });
+      isDirtyRef.current = false;
+      try {
+        sessionStorage.removeItem(draftKey);
+      } catch {
+        // ignore
+      }
       onProfileSaved(saved);
       setSuccessMsg('Profil apoteker dan apotek berhasil disimpan.');
       onNotify?.({
@@ -155,7 +203,10 @@ export function ProfilPage({
                 type="text"
                 placeholder="Contoh: apt. Ratna Dewi, S.Farm."
                 value={namaApoteker}
-                onChange={(e) => setNamaApoteker(e.target.value)}
+                onChange={(e) => {
+                  isDirtyRef.current = true;
+                  setNamaApoteker(e.target.value);
+                }}
                 maxLength={120}
                 required
               />
@@ -169,7 +220,10 @@ export function ProfilPage({
                 type="text"
                 placeholder="Contoh: 19950101/SIPA_35.73/2026"
                 value={nomorSipa}
-                onChange={(e) => setNomorSipa(e.target.value)}
+                onChange={(e) => {
+                  isDirtyRef.current = true;
+                  setNomorSipa(e.target.value);
+                }}
                 maxLength={80}
                 required
               />
@@ -208,7 +262,10 @@ export function ProfilPage({
                 type="text"
                 placeholder="Contoh: Apotek Sehat Mandiri"
                 value={namaInstansi}
-                onChange={(e) => setNamaInstansi(e.target.value)}
+                onChange={(e) => {
+                  isDirtyRef.current = true;
+                  setNamaInstansi(e.target.value);
+                }}
                 maxLength={140}
                 required
               />
@@ -221,7 +278,10 @@ export function ProfilPage({
                 type="tel"
                 placeholder="Contoh: (0341) 123456 / 0812..."
                 value={teleponInstansi}
-                onChange={(e) => setTeleponInstansi(e.target.value)}
+                onChange={(e) => {
+                  isDirtyRef.current = true;
+                  setTeleponInstansi(e.target.value);
+                }}
                 maxLength={40}
                 required
               />
@@ -234,7 +294,10 @@ export function ProfilPage({
                 rows={3}
                 placeholder="Jalan, kecamatan, kota/kabupaten"
                 value={alamatInstansi}
-                onChange={(e) => setAlamatInstansi(e.target.value)}
+                onChange={(e) => {
+                  isDirtyRef.current = true;
+                  setAlamatInstansi(e.target.value);
+                }}
                 maxLength={240}
                 required
               />
