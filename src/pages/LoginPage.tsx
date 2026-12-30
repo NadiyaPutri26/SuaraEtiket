@@ -90,7 +90,6 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
         sessionStorage.removeItem(REGISTER_DRAFT_KEY);
       }
     } catch {
-      // ignore
     }
   }, [namaApoteker, namaInstansi, nomorSipa, teleponInstansi, alamatInstansi, email]);
 
@@ -166,7 +165,6 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
           try {
             sessionStorage.removeItem(REGISTER_DRAFT_KEY);
           } catch {
-            // ignore
           }
           setSuccessMsg(
             'Pendaftaran berhasil. Silakan cek kotak masuk atau folder spam email Anda untuk mengonfirmasi akun sebelum masuk.'
@@ -178,7 +176,6 @@ export function LoginPage({ initialMode = 'login', onLoginSuccess }: LoginPagePr
           try {
             sessionStorage.removeItem(REGISTER_DRAFT_KEY);
           } catch {
-            // ignore
           }
           onLoginSuccess();
         }

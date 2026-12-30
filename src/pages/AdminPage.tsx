@@ -18,6 +18,7 @@ import {
   ArrowRight,
   Trash2,
   X,
+  Menu,
 } from 'lucide-react';
 import type {
   AturanPakai,
@@ -68,20 +69,18 @@ export function AdminPage({
   onNotify,
 }: AdminPageProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('laporan');
+  const [drawerOpen, setDrawerOpen] = useState(false);
 
-  // Data Laporan & Maintenance
   const [laporanList, setLaporanList] = useState<LaporanUser[]>([]);
   const [maintenanceList, setMaintenanceList] = useState<MaintenanceItem[]>([]);
   const [loadingData, setLoadingData] = useState(true);
 
-  // Filter & Search
   const [searchLaporan, setSearchLaporan] = useState('');
   const [filterLaporanStatus, setFilterLaporanStatus] = useState<string>('semua');
 
   const [searchMnt, setSearchMnt] = useState('');
   const [filterMntStatus, setFilterMntStatus] = useState<string>('semua');
 
-  // Modal Tambah Maintenance
   const [showMntModal, setShowMntModal] = useState(false);
   const [mntJudul, setMntJudul] = useState('');
   const [mntLaporanId, setMntLaporanId] = useState<string>('');
@@ -91,11 +90,9 @@ export function AdminPage({
   const [mntSolusi, setMntSolusi] = useState('');
   const [savingMnt, setSavingMnt] = useState(false);
 
-  // Modal Resolusi / Selesaikan Maintenance
   const [resolvingMnt, setResolvingMnt] = useState<MaintenanceItem | null>(null);
   const [resolusiText, setResolusiText] = useState('');
 
-  // Modal Konfirmasi Hapus (aman di dalam iframe)
   const [pendingDelete, setPendingDelete] = useState<{
     type: 'laporan' | 'maintenance';
     id: string;
@@ -103,7 +100,6 @@ export function AdminPage({
   } | null>(null);
   const [deletingItem, setDeletingItem] = useState(false);
 
-  // Utilitas Server
   const [checkingDb, setCheckingDb] = useState(false);
   const [dbStatus, setDbStatus] = useState<'idle' | 'ok' | 'error'>('idle');
   const [clearingCache, setClearingCache] = useState(false);
@@ -120,7 +116,6 @@ export function AdminPage({
       setLaporanList(laps);
       setMaintenanceList(mnts);
     } catch {
-      // ignore
     } finally {
       setLoadingData(false);
     }
@@ -130,7 +125,6 @@ export function AdminPage({
     loadAllData();
   }, []);
 
-  // Hitungan badge
   const newReportsCount = useMemo(
     () => laporanList.filter((l) => l.status === 'baru').length,
     [laporanList]
@@ -140,7 +134,6 @@ export function AdminPage({
     [maintenanceList]
   );
 
-  // Filtered Laporan
   const filteredLaporan = useMemo(() => {
     return laporanList.filter((item) => {
       const matchStatus =
@@ -157,7 +150,6 @@ export function AdminPage({
     });
   }, [laporanList, filterLaporanStatus, searchLaporan]);
 
-  // Filtered Maintenance
   const filteredMaintenance = useMemo(() => {
     return maintenanceList.filter((item) => {
       const matchStatus =
@@ -174,7 +166,6 @@ export function AdminPage({
     });
   }, [maintenanceList, filterMntStatus, searchMnt]);
 
-  // Buka modal maintenance dari laporan tertentu
   function handleTindakLanjutiLaporan(lap: LaporanUser) {
     setMntJudul(`Penanganan: ${lap.topik}`);
     setMntLaporanId(lap.id);
@@ -188,7 +179,6 @@ export function AdminPage({
     setShowMntModal(true);
   }
 
-  // Buka modal maintenance baru umum
   function handleOpenNewMaintenance() {
     setMntJudul('');
     setMntLaporanId('');
@@ -199,7 +189,6 @@ export function AdminPage({
     setShowMntModal(true);
   }
 
-  // Simpan maintenance baru
   async function handleSaveMaintenance(e: FormEvent) {
     e.preventDefault();
     if (!mntJudul.trim() || !mntDeskripsi.trim()) return;
@@ -236,7 +225,6 @@ export function AdminPage({
     }
   }
 
-  // Ubah status maintenance cepat
   async function handleQuickStatusChange(id: string, newStatus: MaintenanceStatus) {
     if (newStatus === 'selesai') {
       const target = maintenanceList.find((m) => m.id === id);
@@ -266,7 +254,6 @@ export function AdminPage({
     }
   }
 
-  // Konfirmasi penyelesaian tugas maintenance
   async function handleConfirmResolveMnt(e: FormEvent) {
     e.preventDefault();
     if (!resolvingMnt) return;
@@ -367,7 +354,6 @@ export function AdminPage({
     }
   }
 
-  // Ping Database Supabase
   async function handlePingDatabase() {
     setCheckingDb(true);
     try {
@@ -392,7 +378,6 @@ export function AdminPage({
     }
   }
 
-  // Bersihkan cache browser
   function handleClearLocalStorage() {
     setClearingCache(true);
     try {
@@ -428,7 +413,6 @@ export function AdminPage({
     }
   }
 
-  // Kirim broadcast
   function handleSendBroadcast(e: React.FormEvent) {
     e.preventDefault();
     if (!broadcastText.trim()) return;
@@ -467,13 +451,31 @@ export function AdminPage({
 
   return (
     <div className="ws-shell">
-      {/* Sidebar Administrator */}
-      <aside className="ws-sidebar no-print" aria-label="Menu Administrator">
+      {drawerOpen && (
+        <div
+          className="ws-drawer-backdrop no-print"
+          aria-hidden="true"
+          onClick={() => setDrawerOpen(false)}
+        />
+      )}
+
+      <aside
+        className={`ws-sidebar no-print ${drawerOpen ? 'is-open' : ''}`}
+        aria-label="Menu Administrator"
+      >
         <div className="ws-sidebar-head">
           <div className="brand-link">
             <ShieldCheck size={24} style={{ color: 'var(--primary)' }} />
             <span className="brand-wordmark">Admin Panel</span>
           </div>
+          <button
+            type="button"
+            className="ws-drawer-close"
+            aria-label="Tutup menu admin"
+            onClick={() => setDrawerOpen(false)}
+          >
+            <X size={20} />
+          </button>
         </div>
 
         <nav className="ws-nav-group" aria-label="Navigasi admin">
@@ -482,7 +484,10 @@ export function AdminPage({
           <button
             type="button"
             className={`ws-nav-item ${activeTab === 'laporan' ? 'is-active' : ''}`}
-            onClick={() => setActiveTab('laporan')}
+            onClick={() => {
+              setActiveTab('laporan');
+              setDrawerOpen(false);
+            }}
           >
             <MessageSquare size={18} aria-hidden="true" />
             <span className="ws-nav-text">Laporan Masuk</span>
@@ -496,7 +501,10 @@ export function AdminPage({
           <button
             type="button"
             className={`ws-nav-item ${activeTab === 'maintenance' ? 'is-active' : ''}`}
-            onClick={() => setActiveTab('maintenance')}
+            onClick={() => {
+              setActiveTab('maintenance');
+              setDrawerOpen(false);
+            }}
           >
             <Wrench size={18} aria-hidden="true" />
             <span className="ws-nav-text">Maintenance</span>
@@ -510,7 +518,10 @@ export function AdminPage({
           <button
             type="button"
             className={`ws-nav-item ${activeTab === 'system' ? 'is-active' : ''}`}
-            onClick={() => setActiveTab('system')}
+            onClick={() => {
+              setActiveTab('system');
+              setDrawerOpen(false);
+            }}
           >
             <Server size={18} aria-hidden="true" />
             <span className="ws-nav-text">Utilitas Server</span>
@@ -525,10 +536,18 @@ export function AdminPage({
         </div>
       </aside>
 
-      {/* Main Panel Content */}
       <div className="ws-main">
         <header className="ws-header no-print">
           <div className="ws-header-left">
+            <button
+              type="button"
+              className="ws-menu-toggle"
+              aria-label="Buka menu navigasi admin"
+              aria-expanded={drawerOpen}
+              onClick={() => setDrawerOpen(true)}
+            >
+              <Menu size={20} />
+            </button>
             <div className="ws-identity">
               <strong className="ws-pharmacy-name">Portal Administrator Sistem</strong>
               <span className="ws-pharmacist-name">{userEmail}</span>
@@ -537,7 +556,6 @@ export function AdminPage({
         </header>
 
         <main className="ws-content" id="konten-utama">
-          {/* Header Title */}
           <div className="ws-page-head">
             <h1>Pusat Kontrol, Laporan &amp; Maintenance Sistem</h1>
             <p className="muted-sm">
@@ -545,7 +563,6 @@ export function AdminPage({
             </p>
           </div>
 
-          {/* Quick Tab Bar for fast switching */}
           <div className="admin-tabs-nav" role="tablist" aria-label="Tab Administrator">
             <button
               type="button"
@@ -591,7 +608,6 @@ export function AdminPage({
             </button>
           </div>
 
-          {/* ================= TAB 1: LAPORAN PENGGUNA ================= */}
           {activeTab === 'laporan' && (
             <div className="stack-lg">
               <section className="card ws-card" aria-labelledby="report-head-title">
@@ -637,7 +653,6 @@ export function AdminPage({
                   </div>
                 </div>
 
-                {/* Search Bar */}
                 <div style={{ marginBottom: '1.25rem', maxWidth: '420px' }}>
                   <div className="field" style={{ margin: 0 }}>
                     <div style={{ position: 'relative', display: 'flex', alignItems: 'center' }}>
@@ -656,7 +671,6 @@ export function AdminPage({
                   </div>
                 </div>
 
-                {/* List of Reports */}
                 {filteredLaporan.length === 0 ? (
                   <div className="empty-state" style={{ padding: '2.5rem 1rem', textAlign: 'center' }}>
                     <p className="muted-sm">
@@ -701,14 +715,12 @@ export function AdminPage({
                             </span>
                           </div>
 
-                          {/* Message Body */}
                           <div style={{ background: 'var(--bg-tint)', padding: '0.85rem 1rem', borderRadius: '8px', border: '1px solid var(--border)' }}>
                             <p style={{ margin: 0, fontSize: '0.92rem', lineHeight: 1.55, color: 'var(--ink)' }}>
                               "{lap.pesan}"
                             </p>
                           </div>
 
-                          {/* Catatan Admin jika ada */}
                           {lap.catatan_admin && (
                             <div className="admin-linked-box">
                               <strong>Tindak Lanjut Admin:</strong> {lap.catatan_admin}
@@ -771,7 +783,6 @@ export function AdminPage({
             </div>
           )}
 
-          {/* ================= TAB 2: MANAJEMEN MAINTENANCE ================= */}
           {activeTab === 'maintenance' && (
             <div className="stack-lg">
               <section className="card ws-card" aria-labelledby="mnt-head-title">
@@ -907,7 +918,6 @@ export function AdminPage({
                             </span>
                           </div>
 
-                          {/* Deskripsi Masalah & Pekerjaan */}
                           <div>
                             <span className="muted-xs" style={{ fontWeight: 600, display: 'block', marginBottom: '0.25rem' }}>
                               Rencana Tindakan / Permasalahan:
@@ -917,7 +927,6 @@ export function AdminPage({
                             </p>
                           </div>
 
-                          {/* Catatan Solusi / Hasil Penyelesaian */}
                           {mnt.solusi && (
                             <div className="admin-solution-box">
                               <strong>Solusi &amp; Hasil Penanganan:</strong> {mnt.solusi}
@@ -995,10 +1004,8 @@ export function AdminPage({
             </div>
           )}
 
-          {/* ================= TAB 3: STATUS & UTILITAS SERVER ================= */}
           {activeTab === 'system' && (
             <div className="stack-lg">
-              {/* Rekapitulasi Data Master */}
               <section className="card ws-card" aria-labelledby="rekap-section-title">
                 <div className="section-card-head">
                   <FileText size={20} aria-hidden="true" />
@@ -1037,9 +1044,46 @@ export function AdminPage({
                     <span className="kpi-meta">Pencatatan siaran</span>
                   </div>
                 </div>
+
+                <div style={{ marginTop: '1.1rem', paddingTop: '1rem', borderTop: '1px solid var(--border)' }}>
+                  <div className="panel-title-row" style={{ marginBottom: '0.6rem' }}>
+                    <strong style={{ fontSize: '0.94rem', color: 'var(--forest)' }}>
+                      Daftar Faskes / Apotek Terdaftar ({faskesList.length})
+                    </strong>
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-xs"
+                      onClick={onRefreshMasterData}
+                    >
+                      <RefreshCw size={13} aria-hidden="true" />
+                      <span>Segarkan</span>
+                    </button>
+                  </div>
+                  {faskesList.length === 0 ? (
+                    <p className="muted-sm">Belum ada faskes terdaftar.</p>
+                  ) : (
+                    <div className="table-wrap">
+                      <table className="data-table">
+                        <thead>
+                          <tr>
+                            <th>Kode Faskes</th>
+                            <th>Nama Faskes / Apotek</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {faskesList.map((f) => (
+                            <tr key={f.id}>
+                              <td className="mono">{f.kode_faskes}</td>
+                              <td><strong>{f.nama}</strong></td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
               </section>
 
-              {/* Server Health & Maintenance Actions */}
               <div className="profile-grid">
                 <section className="card ws-card" aria-labelledby="maintenance-tools-title">
                   <div className="section-card-head">
@@ -1134,7 +1178,6 @@ export function AdminPage({
             </div>
           )}
 
-          {/* ================= MODAL TAMBAH MAINTENANCE ================= */}
           {showMntModal && (
             <div className="qr-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-mnt-title">
               <div className="qr-modal-card" style={{ maxWidth: '580px', width: '100%' }}>
@@ -1255,7 +1298,6 @@ export function AdminPage({
             </div>
           )}
 
-          {/* ================= MODAL SELESAIKAN MAINTENANCE ================= */}
           {resolvingMnt && (
             <div className="qr-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="modal-resolve-title">
               <div className="qr-modal-card" style={{ maxWidth: '520px', width: '100%' }}>

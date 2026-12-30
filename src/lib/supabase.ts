@@ -14,15 +14,19 @@ import {
 } from '../types';
 
 const AUDIO_BUCKET = 'audio';
-const ETIKET_COLUMNS =
+const ETIKET_BASE_COLUMNS =
   'token, faskes_id, obat_id, aturan_id, bahasa, verified_by_pharmacist, verified_at, dibuat_oleh, aktif, created_at';
+const ETIKET_COLUMNS = `${ETIKET_BASE_COLUMNS}, pasien_id, nama_panggilan_publik`;
+const ETIKET_PUBLIC_COLUMNS =
+  'token, faskes_id, obat_id, aturan_id, bahasa, verified_by_pharmacist, verified_at, aktif, created_at, nama_panggilan_publik';
+const ETIKET_PUBLIC_BASE_COLUMNS =
+  'token, faskes_id, obat_id, aturan_id, bahasa, verified_by_pharmacist, verified_at, aktif, created_at';
 
 const supabaseUrl = String(import.meta.env.VITE_SUPABASE_URL ?? '').trim();
 const supabaseAnonKey = String(import.meta.env.VITE_SUPABASE_ANON_KEY ?? '').trim();
 
 export const isSupabaseConfigured = Boolean(supabaseUrl && supabaseAnonKey);
 
-// Memakai PKCE flow agar Google OAuth redirect memakai ?code= dan tidak mengganggu hash routing (#/...)
 export const supabase: SupabaseClient | null = isSupabaseConfigured
   ? createClient(supabaseUrl, supabaseAnonKey, {
       auth: {
@@ -55,7 +59,6 @@ export function generateRandomToken(): string {
     .join('');
 }
 
-// ---------- Autentikasi (Email & Google OAuth) ----------
 export async function getCurrentSession(): Promise<Session | null> {
   if (!supabase) return null;
   const { data, error } = await supabase.auth.getSession();
@@ -183,7 +186,6 @@ export async function fetchPharmacistProfile(userId: string): Promise<Pharmacist
     return fullRes.data as PharmacistProfile;
   }
 
-  // Fallback jika kolom tambahan belum ditambahkan ke tabel profiles lama
   const basicRes = await supabase
     .from('profiles')
     .select('id, nama_apoteker, email, peran, created_at')
@@ -217,7 +219,6 @@ export async function updatePharmacistProfile(
     nomor_sipa: String(payload.nomor_sipa ?? '').trim(),
   };
 
-  // Selalu simpan juga di auth user_metadata agar tetap terbaca meski migrasi kolom tabel belum dijalankan
   await client.auth.updateUser({ data: metaUpdate }).catch(() => undefined);
 
   const row = {
@@ -239,7 +240,6 @@ export async function updatePharmacistProfile(
     return fullRes.data as PharmacistProfile;
   }
 
-  // Fallback kolom dasar bila kolom tambahan belum dijalankan di SQL editor
   const basicRes = await client
     .from('profiles')
     .upsert(
@@ -267,7 +267,6 @@ export async function updatePharmacistProfile(
   };
 }
 
-// ---------- Normalisasi Baris Data ----------
 function normalizeWaktuMakan(value: unknown): WaktuMakan {
   const normalized = String(value ?? '').trim().toLowerCase();
   if (normalized === 'sebelum') return 'sebelum';
@@ -305,7 +304,6 @@ function normalizeAturanRow(row: Record<string, unknown>): AturanPakai {
   };
 }
 
-// ---------- Katalog Master ----------
 export async function fetchMasterData(includeInactive = false): Promise<{
   faskes: Faskes[];
   obat: Obat[];
@@ -399,7 +397,6 @@ export function getNextAturanId(aturanList: AturanPakai[]): string {
   return `A${maxNum + 1}`;
 }
 
-// ---------- Upload Audio MP3 (khusus aturan pakai) ----------
 export type AudioSourceInput = Blob | string | null | undefined;
 
 function sanitizeStorageId(id: string): string {
@@ -446,7 +443,6 @@ async function uploadAudioMp3(
   return `${data.publicUrl}?v=${Date.now()}`;
 }
 
-// ---------- Data Obat (tanpa audio) ----------
 export interface ObatWritePayload {
   id: string;
   nama: string;
@@ -503,7 +499,6 @@ export async function deleteObat(id: string): Promise<void> {
   }
 }
 
-// ---------- Data Aturan Pakai (dengan audio 4 bahasa) ----------
 export interface AturanWritePayload {
   id: string;
   frekuensi: '1x1' | '2x1' | '3x1';
@@ -572,7 +567,6 @@ export async function upsertAturanPakai(
 
   let { data, error } = await runWrite(row.frekuensi);
 
-  // Kompatibilitas mundur bila kolom frekuensi di database masih bertipe integer
   if (error && error.message.toLowerCase().includes('invalid input syntax for type integer')) {
     const numericMatch = /^(\d+)/.exec(String(row.frekuensi));
     const numericFreq = numericMatch ? Number(numericMatch[1]) : 1;
@@ -609,7 +603,6 @@ export async function deleteAturanPakai(id: string): Promise<void> {
   }
 }
 
-// ---------- Riwayat Notifikasi (per akun) ----------
 export async function fetchNotifikasi(userId: string): Promise<NotifikasiItem[]> {
   if (!supabase || !userId) return [];
   const { data, error } = await supabase
@@ -661,19 +654,86 @@ export async function clearAllNotifikasi(userId: string): Promise<void> {
   await supabase.from('notifikasi').delete().eq('user_id', userId);
 }
 
-// ---------- Operasi Tabel Etiket ----------
+const LS_KEY_ETIKET_LINKS = 'suaraetiket_etiket_patient_links';
+
+function readLocalEtiketLinks(): Record<
+  string,
+  { pasien_id?: string | null; nama_panggilan_publik?: string | null }
+> {
+  try {
+    const raw = localStorage.getItem(LS_KEY_ETIKET_LINKS);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : {};
+  } catch {
+    return {};
+  }
+}
+
+function saveLocalEtiketLink(
+  token: string,
+  pasienId?: string | null,
+  namaPanggilanPublik?: string | null
+): void {
+  if (!token || (!pasienId && !namaPanggilanPublik)) return;
+  try {
+    const current = readLocalEtiketLinks();
+    current[token] = {
+      pasien_id: pasienId || null,
+      nama_panggilan_publik: namaPanggilanPublik?.trim() || null,
+    };
+    localStorage.setItem(LS_KEY_ETIKET_LINKS, JSON.stringify(current));
+  } catch {
+  }
+}
+
+function mergeLocalEtiketLinks(items: Etiket[]): Etiket[] {
+  const links = readLocalEtiketLinks();
+  return items.map((item) => {
+    const extra = links[item.token];
+    if (!extra) return item;
+    return {
+      ...item,
+      pasien_id: item.pasien_id ?? extra.pasien_id ?? null,
+      nama_panggilan_publik: item.nama_panggilan_publik ?? extra.nama_panggilan_publik ?? null,
+    };
+  });
+}
+
+function isMissingEtiketColumnError(msg: string): boolean {
+  const lower = msg.toLowerCase();
+  return (
+    lower.includes('pasien_id') ||
+    lower.includes('nama_panggilan_publik') ||
+    lower.includes('column')
+  );
+}
+
 export async function fetchEtiketList(): Promise<Etiket[]> {
   const client = requireClient();
-  const { data, error } = await client
+  const res = await client
     .from('etiket')
     .select(ETIKET_COLUMNS)
     .order('created_at', { ascending: false })
-    .limit(100);
+    .limit(200);
 
-  if (error) {
-    throw new Error(error.message || 'Gagal memuat daftar etiket.');
+  if (!res.error) {
+    return mergeLocalEtiketLinks((res.data as Etiket[]) || []);
   }
-  return (data as Etiket[]) || [];
+
+  if (isMissingEtiketColumnError(res.error.message)) {
+    const baseRes = await client
+      .from('etiket')
+      .select(ETIKET_BASE_COLUMNS)
+      .order('created_at', { ascending: false })
+      .limit(200);
+    if (baseRes.error) {
+      throw new Error(baseRes.error.message || 'Gagal memuat daftar etiket.');
+    }
+    return mergeLocalEtiketLinks((baseRes.data as Etiket[]) || []);
+  }
+
+  throw new Error(res.error.message || 'Gagal memuat daftar etiket.');
 }
 
 export async function createVerifiedEtiket(input: {
@@ -682,44 +742,77 @@ export async function createVerifiedEtiket(input: {
   aturan_id: string;
   bahasa: BahasaKode;
   dibuat_oleh: string;
+  pasien_id?: string | null;
+  nama_panggilan_publik?: string | null;
 }): Promise<Etiket> {
   const client = requireClient();
   const token = generateRandomToken();
   const nowIso = new Date().toISOString();
+  const cleanNickname = input.nama_panggilan_publik?.trim().slice(0, 40) || null;
+  const cleanPasienId = input.pasien_id?.trim() || null;
 
-  const { data, error } = await client
+  const basePayload = {
+    token,
+    faskes_id: input.faskes_id,
+    obat_id: input.obat_id,
+    aturan_id: input.aturan_id,
+    bahasa: input.bahasa,
+    verified_by_pharmacist: true,
+    verified_at: nowIso,
+    dibuat_oleh: input.dibuat_oleh,
+    aktif: true,
+  };
+
+  const res = await client
     .from('etiket')
     .insert({
-      token,
-      faskes_id: input.faskes_id,
-      obat_id: input.obat_id,
-      aturan_id: input.aturan_id,
-      bahasa: input.bahasa,
-      verified_by_pharmacist: true,
-      verified_at: nowIso,
-      dibuat_oleh: input.dibuat_oleh,
-      aktif: true,
+      ...basePayload,
+      pasien_id: cleanPasienId,
+      nama_panggilan_publik: cleanNickname,
     })
     .select(ETIKET_COLUMNS)
     .single();
 
-  if (error || !data) {
-    throw new Error(error?.message || 'Gagal menyimpan etiket terverifikasi.');
+  let rawSaved: Etiket | null = res.error ? null : (res.data as Etiket);
+
+  if (
+    res.error &&
+    (isMissingEtiketColumnError(res.error.message) ||
+      res.error.message.toLowerCase().includes('foreign key'))
+  ) {
+    const baseRes = await client
+      .from('etiket')
+      .insert(basePayload)
+      .select(ETIKET_BASE_COLUMNS)
+      .single();
+    if (baseRes.error || !baseRes.data) {
+      throw new Error(baseRes.error?.message || 'Gagal menyimpan etiket terverifikasi.');
+    }
+    rawSaved = baseRes.data as Etiket;
+  } else if (res.error) {
+    throw new Error(res.error.message || 'Gagal menyimpan etiket terverifikasi.');
   }
-  return data as Etiket;
+
+  if (!rawSaved) {
+    throw new Error('Gagal menyimpan etiket terverifikasi.');
+  }
+
+  saveLocalEtiketLink(token, cleanPasienId, cleanNickname);
+
+  return {
+    ...rawSaved,
+    pasien_id: rawSaved.pasien_id ?? cleanPasienId,
+    nama_panggilan_publik: rawSaved.nama_panggilan_publik ?? cleanNickname,
+  };
 }
 
 export async function updateEtiketAktif(
   token: string,
   aktif: boolean,
-  userId: string
+  _userId: string
 ): Promise<void> {
   const client = requireClient();
-  const { error } = await client
-    .from('etiket')
-    .update({ aktif })
-    .eq('token', token)
-    .eq('dibuat_oleh', userId);
+  const { error } = await client.from('etiket').update({ aktif }).eq('token', token);
 
   if (error) {
     throw new Error(error.message || 'Gagal memperbarui status etiket.');
@@ -730,21 +823,36 @@ export async function fetchEtiketByToken(token: string): Promise<EtiketDetail | 
   const cleanToken = token.trim();
   if (!cleanToken || !supabase) return null;
 
-  const [master, etiketRes] = await Promise.all([
-    fetchMasterData(true),
-    supabase
+  const queryEtiket = async () => {
+    const res = await supabase
       .from('etiket')
-      .select(ETIKET_COLUMNS)
+      .select(ETIKET_PUBLIC_COLUMNS)
       .eq('token', cleanToken)
       .eq('aktif', true)
       .eq('verified_by_pharmacist', true)
-      .maybeSingle(),
-  ]);
+      .maybeSingle();
+
+    if (res.error && isMissingEtiketColumnError(res.error.message)) {
+      return supabase
+        .from('etiket')
+        .select(ETIKET_PUBLIC_BASE_COLUMNS)
+        .eq('token', cleanToken)
+        .eq('aktif', true)
+        .eq('verified_by_pharmacist', true)
+        .maybeSingle();
+    }
+    return res;
+  };
+
+  const [master, etiketRes] = await Promise.all([fetchMasterData(true), queryEtiket()]);
 
   if (etiketRes.error || !etiketRes.data) return null;
-  const item = etiketRes.data as Etiket;
+  const item = etiketRes.data as unknown as Etiket;
+  const localExtra = readLocalEtiketLinks()[item.token];
   return {
     ...item,
+    nama_panggilan_publik:
+      item.nama_panggilan_publik ?? localExtra?.nama_panggilan_publik ?? null,
     obat: master.obat.find((o) => o.id === item.obat_id),
     aturan: master.aturan.find((a) => a.id === item.aturan_id),
     faskes: master.faskes.find((f) => f.id === item.faskes_id),

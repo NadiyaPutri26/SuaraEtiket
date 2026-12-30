@@ -108,7 +108,6 @@ export function ProfilPage({
       };
       sessionStorage.setItem(draftKey, JSON.stringify(payload));
     } catch {
-      // ignore
     }
   }, [draftKey, namaApoteker, nomorSipa, namaInstansi, alamatInstansi, teleponInstansi]);
 
@@ -159,7 +158,6 @@ export function ProfilPage({
       try {
         sessionStorage.removeItem(draftKey);
       } catch {
-        // ignore
       }
       onProfileSaved(saved);
       setSuccessMsg('Profil apoteker dan apotek berhasil disimpan.');

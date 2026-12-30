@@ -37,6 +37,7 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
   const [obat, setObat] = useState<Obat | null>(null);
   const [aturan, setAturan] = useState<AturanPakai | null>(null);
   const [bahasa, setBahasa] = useState<BahasaKode>('jv');
+  const [namaPanggilan, setNamaPanggilan] = useState<string>('');
 
   const [playState, setPlayState] = useState<AudioPlayState>('idle');
   const [statusMsg, setStatusMsg] = useState('');
@@ -83,12 +84,14 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
           setInvalidToken(true);
           setObat(null);
           setAturan(null);
+          setNamaPanggilan('');
           setStatusMsg(INVALID_TOKEN_MSG);
           return;
         }
         setObat(res.obat);
         setAturan(res.aturan);
         setBahasa(res.bahasa);
+        setNamaPanggilan(String(res.nama_panggilan_publik ?? '').trim());
       })
       .catch(() => {
         if (cancelled) return;
@@ -152,7 +155,6 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
       try {
         await scannerRef.current.stop();
       } catch {
-        // ignore
       }
       scannerRef.current = null;
     }
@@ -355,6 +357,9 @@ export function PasienPage({ token, onSubmitToken }: PasienPageProps) {
         </header>
 
         <div className="patient-drug-block">
+          {namaPanggilan && (
+            <p className="patient-greeting">Petunjuk obat untuk {namaPanggilan}</p>
+          )}
           <h1 id="patient-drug-heading">
             {obat.nama} {obat.dosis}
           </h1>

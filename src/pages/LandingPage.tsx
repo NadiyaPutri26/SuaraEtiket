@@ -126,7 +126,6 @@ export function LandingPage({
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [openFaqIndex, setOpenFaqIndex] = useState<number | null>(0);
 
-  // State form kontak
   const [senderName, setSenderName] = useState('');
   const [senderContact, setSenderContact] = useState('');
   const [topic, setTopic] = useState('Kolaborasi apotek atau puskesmas');
@@ -260,7 +259,6 @@ export function LandingPage({
       </header>
 
       <main id="konten-utama">
-        {/* Hero */}
         <section id="beranda" className="hero-section">
           <div className="container">
             <div className="hero-grid">
@@ -310,7 +308,6 @@ export function LandingPage({
           </div>
         </section>
 
-        {/* Fitur Utama */}
         <section id="fitur" className="section-block">
           <div className="container">
             <div className="section-head-editorial">
@@ -347,7 +344,6 @@ export function LandingPage({
           </div>
         </section>
 
-        {/* Cara Kerja */}
         <section id="cara-kerja" className="section-block section-tinted">
           <div className="container">
             <div className="section-head-editorial">
@@ -369,7 +365,6 @@ export function LandingPage({
           </div>
         </section>
 
-        {/* Tentang Aplikasi */}
         <section id="tentang" className="section-block">
           <div className="container">
             <div className="about-grid">
@@ -433,7 +428,6 @@ export function LandingPage({
           </div>
         </section>
 
-        {/* FAQ */}
         <section id="faq" className="section-block section-tinted">
           <div className="container faq-layout">
             <div className="faq-intro">
@@ -473,7 +467,6 @@ export function LandingPage({
           </div>
         </section>
 
-        {/* Contact Person */}
         <section id="kontak" className="section-block">
           <div className="container contact-grid">
             <div className="contact-info">

@@ -66,6 +66,27 @@ export interface AturanPakai {
   created_at?: string;
 }
 
+export type JenisKelamin = 'L' | 'P' | '';
+
+export interface Pasien {
+  id: string;
+  instansi_key: string;
+  nama_instansi: string;
+  nama_lengkap: string;
+  nama_panggilan: string;
+  nik: string;
+  no_rm: string;
+  tanggal_lahir: string;
+  jenis_kelamin: JenisKelamin;
+  telepon: string;
+  alamat: string;
+  riwayat_alergi: string;
+  catatan_medis: string;
+  dibuat_oleh: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface Etiket {
   token: string;
   faskes_id: string;
@@ -77,12 +98,48 @@ export interface Etiket {
   dibuat_oleh: string;
   aktif: boolean;
   created_at: string;
+  pasien_id?: string | null;
+  nama_panggilan_publik?: string | null;
 }
 
 export interface EtiketDetail extends Etiket {
   obat?: Obat;
   aturan?: AturanPakai;
   faskes?: Faskes;
+}
+
+export function normalizeInstansiKey(namaInstansi: string | null | undefined): string {
+  return String(namaInstansi ?? '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ');
+}
+
+export function formatUsia(tanggalLahir: string | null | undefined): string {
+  const raw = String(tanggalLahir ?? '').trim();
+  if (!raw) return '—';
+  const dob = new Date(raw);
+  if (Number.isNaN(dob.getTime())) return '—';
+  const today = new Date();
+  let age = today.getFullYear() - dob.getFullYear();
+  const monthDiff = today.getMonth() - dob.getMonth();
+  if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < dob.getDate())) {
+    age -= 1;
+  }
+  if (age < 0 || age > 130) return '—';
+  return `${age} th`;
+}
+
+export function formatJenisKelamin(jk: JenisKelamin | string | null | undefined): string {
+  if (jk === 'L') return 'Laki-laki';
+  if (jk === 'P') return 'Perempuan';
+  return '—';
+}
+
+export function maskNik(nik: string | null | undefined): string {
+  const clean = String(nik ?? '').replace(/\D/g, '');
+  if (clean.length !== 16) return clean || '—';
+  return `${clean.slice(0, 4)}••••••${clean.slice(12)}`;
 }
 
 export const BAHASA_AKTIF: ReadonlyArray<{

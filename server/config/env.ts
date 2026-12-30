@@ -37,7 +37,6 @@ export const SUPABASE_ANON_KEY = String(
   process.env.SUPABASE_ANON_KEY || process.env.VITE_SUPABASE_ANON_KEY || ''
 ).trim();
 
-// Klien Gemini khusus server (tidak pernah dikirim ke browser)
 export const ai = new GoogleGenAI({
   apiKey: GEMINI_API_KEY,
   httpOptions: {
@@ -45,7 +44,6 @@ export const ai = new GoogleGenAI({
   },
 });
 
-// Klien khusus TTS / audio yang memakai apiVersion v1beta
 export const audioAi = new GoogleGenAI({
   apiKey: GEMINI_API_KEY,
   apiVersion: 'v1beta',
@@ -54,7 +52,6 @@ export const audioAi = new GoogleGenAI({
   },
 });
 
-// Verifier sesi Supabase Auth (hanya memakai anon key publik, tidak pernah service_role)
 export const supabaseAuthVerifier =
   SUPABASE_URL && SUPABASE_ANON_KEY
     ? createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {

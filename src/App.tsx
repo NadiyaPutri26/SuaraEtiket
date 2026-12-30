@@ -65,6 +65,9 @@ function parseHashRoute(rawHash: string): ParsedRoute {
   }
 
   if (path === '/beranda') return { view: 'workspace', section: 'beranda' };
+  if (path === '/data-pasien' || path === '/pasien') {
+    return { view: 'workspace', section: 'data_pasien' };
+  }
   if (path === '/apoteker') return { view: 'workspace', section: 'etiket' };
   if (path === '/katalog' || path === '/katalog/obat') {
     return { view: 'workspace', section: 'obat' };
@@ -87,6 +90,8 @@ function sectionToHash(section: WorkspaceView): string {
   switch (section) {
     case 'beranda':
       return '#/beranda';
+    case 'data_pasien':
+      return '#/data-pasien';
     case 'obat':
       return '#/katalog/obat';
     case 'aturan':
@@ -132,11 +137,14 @@ function AppContent({
       sessionStorage.removeItem('suaraetiket_draft_register');
       if (typeof sessionStorage !== 'undefined') {
         Object.keys(sessionStorage)
-          .filter((k) => k.startsWith('suaraetiket_draft_profil_'))
+          .filter(
+            (k) =>
+              k.startsWith('suaraetiket_draft_profil_') ||
+              k.startsWith('suaraetiket_draft_pasien_')
+          )
           .forEach((k) => sessionStorage.removeItem(k));
       }
     } catch {
-      // ignore
     }
     await signOutPharmacist('local');
     setSession(null);
@@ -166,7 +174,6 @@ function AppContent({
       try {
         localStorage.setItem(LAST_ACTIVE_KEY, String(Date.now()));
       } catch {
-        // ignore
       }
     };
 
@@ -191,7 +198,6 @@ function AppContent({
           });
         }
       } catch {
-        // ignore
       }
     }, 60000);
 
@@ -360,10 +366,13 @@ function AppContent({
       sessionStorage.removeItem('suaraetiket_draft_kontak');
       sessionStorage.removeItem('suaraetiket_draft_register');
       Object.keys(sessionStorage)
-        .filter((k) => k.startsWith('suaraetiket_draft_profil_'))
+        .filter(
+          (k) =>
+            k.startsWith('suaraetiket_draft_profil_') ||
+            k.startsWith('suaraetiket_draft_pasien_')
+        )
         .forEach((k) => sessionStorage.removeItem(k));
     } catch {
-      // ignore
     }
     setSession(null);
     setProfile(null);
@@ -392,11 +401,9 @@ function AppContent({
   const nomorSipa = (profile?.nomor_sipa || metaNomorSipa || '').trim();
   const teleponInstansi = (profile?.telepon_instansi || metaTeleponInstansi || '').trim();
   const alamatInstansi = (profile?.alamat_instansi || metaAlamatInstansi || '').trim();
+  const normalizedEmail = (session?.user.email ?? '').trim().toLowerCase();
   const isAdminUser = Boolean(
-    session?.user.email === 'admin@suaraetiket.id' ||
-      session?.user.email === 'hoshinohana258@gmail.com' ||
-      profile?.peran === 'admin' ||
-      session?.user.user_metadata?.peran === 'admin'
+    normalizedEmail === 'admin@suaraetiket.id' || profile?.peran === 'admin'
   );
   const needsOnboarding = Boolean(
     session &&
@@ -447,7 +454,10 @@ function AppContent({
             fallbackTeleponInstansi={metaTeleponInstansi}
             fallbackAlamatInstansi={metaAlamatInstansi}
             onboardingMode
-            onProfileSaved={(updated) => setProfile(updated)}
+            onProfileSaved={(updated) => {
+              setProfile(updated);
+              refreshMasterData(true);
+            }}
             onNotify={handleNotify}
             onSignOut={handleSignOut}
           />
@@ -465,7 +475,10 @@ function AppContent({
             namaInstansi={namaInstansi}
             settings={settings}
             onSaveSettings={onSaveSettings}
-            onProfileSaved={(updated) => setProfile(updated)}
+            onProfileSaved={(updated) => {
+              setProfile(updated);
+              refreshMasterData(true);
+            }}
             notifications={notifications}
             onMarkNotificationRead={handleMarkRead}
             onMarkAllNotificationsRead={handleMarkAllRead}

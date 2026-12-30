@@ -1,10 +1,5 @@
--- SuaraEtiket — Skema Produksi PostgreSQL Supabase + Auth Profile + Storage Audio + RLS
--- Jalankan di Supabase Dashboard -> SQL Editor -> New Query -> Run
--- Aman dijalankan ulang (idempoten). TIDAK menyimpan nama/NIK/data pribadi pasien di tabel publik maupun QR.
-
 create extension if not exists pgcrypto;
 
--- 1. Tabel profiles (otomatis terisi saat apoteker daftar via Email maupun Google OAuth)
 create table if not exists public.profiles (
   id uuid primary key references auth.users(id) on delete cascade,
   nama_apoteker text not null default '',
@@ -63,7 +58,6 @@ create trigger on_auth_user_created
   after insert on auth.users
   for each row execute function public.handle_new_user();
 
--- 2. Tabel faskes
 create table if not exists public.faskes (
   id text primary key,
   nama text not null,
@@ -71,7 +65,6 @@ create table if not exists public.faskes (
   created_at timestamptz not null default now()
 );
 
--- 3. Tabel obat (CRUD lengkap dengan soft-delete lewat kolom aktif)
 create table if not exists public.obat (
   id text primary key,
   nama text not null,
@@ -92,7 +85,6 @@ alter table public.obat add column if not exists audio_su_url text;
 alter table public.obat add column if not exists audio_mad_url text;
 alter table public.obat add column if not exists updated_at timestamptz not null default now();
 
--- 4. Tabel aturan_pakai (1x/2x/3x sehari × sebelum/sesudah/saat makan + catatan opsional)
 create table if not exists public.aturan_pakai (
   id text primary key,
   teks_id text not null,
@@ -119,7 +111,50 @@ alter table public.aturan_pakai add column if not exists audio_su_url text;
 alter table public.aturan_pakai add column if not exists audio_mad_url text;
 alter table public.aturan_pakai add column if not exists updated_at timestamptz not null default now();
 
--- 5. Tabel etiket (hanya token acak tanpa PII pasien)
+create or replace function public.normalize_instansi_key(raw_nama text)
+returns text
+language sql
+immutable
+as $$
+  select regexp_replace(lower(trim(coalesce(raw_nama, ''))), '\s+', ' ', 'g');
+$$;
+
+create or replace function public.current_user_instansi_key()
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select public.normalize_instansi_key(p.nama_instansi)
+  from public.profiles p
+  where p.id = auth.uid()
+  limit 1;
+$$;
+
+create table if not exists public.pasien (
+  id uuid primary key default gen_random_uuid(),
+  instansi_key text not null,
+  nama_instansi text not null default '',
+  nama_lengkap text not null,
+  nama_panggilan text not null default '',
+  nik text not null check (nik ~ '^\d{16}$'),
+  no_rm text not null,
+  tanggal_lahir date,
+  jenis_kelamin text not null default '' check (jenis_kelamin in ('L', 'P', '')),
+  telepon text not null default '',
+  alamat text not null default '',
+  riwayat_alergi text not null default '',
+  catatan_medis text not null default '',
+  dibuat_oleh uuid not null default auth.uid(),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  unique (instansi_key, no_rm)
+);
+
+create index if not exists idx_pasien_instansi_created on public.pasien(instansi_key, created_at desc);
+create index if not exists idx_pasien_instansi_norm on public.pasien(instansi_key, no_rm);
+
 create table if not exists public.etiket (
   token text primary key default encode(gen_random_bytes(16), 'hex'),
   faskes_id text not null references public.faskes(id),
@@ -129,17 +164,21 @@ create table if not exists public.etiket (
   verified_by_pharmacist boolean not null check (verified_by_pharmacist = true),
   verified_at timestamptz not null default now(),
   dibuat_oleh uuid not null default auth.uid(),
+  pasien_id uuid references public.pasien(id) on delete set null,
+  nama_panggilan_publik text,
   aktif boolean not null default true,
   created_at timestamptz not null default now()
 );
 
+alter table public.etiket add column if not exists pasien_id uuid references public.pasien(id) on delete set null;
+alter table public.etiket add column if not exists nama_panggilan_publik text;
 alter table public.etiket drop constraint if exists etiket_bahasa_check;
 alter table public.etiket add constraint etiket_bahasa_check check (bahasa in ('id', 'jv', 'su', 'mad'));
 
 create index if not exists idx_etiket_dibuat_oleh on public.etiket(dibuat_oleh, created_at desc);
+create index if not exists idx_etiket_pasien_id on public.etiket(pasien_id) where pasien_id is not null;
 create index if not exists idx_etiket_aktif on public.etiket(aktif) where aktif = true;
 
--- 6. Tabel notifikasi (riwayat aktivitas per akun apoteker)
 create table if not exists public.notifikasi (
   id uuid primary key default gen_random_uuid(),
   user_id uuid not null references auth.users(id) on delete cascade,
@@ -152,15 +191,14 @@ create table if not exists public.notifikasi (
 
 create index if not exists idx_notifikasi_user_created on public.notifikasi(user_id, created_at desc);
 
--- Aktifkan Row Level Security (RLS)
 alter table public.profiles enable row level security;
 alter table public.faskes enable row level security;
 alter table public.obat enable row level security;
 alter table public.aturan_pakai enable row level security;
+alter table public.pasien enable row level security;
 alter table public.etiket enable row level security;
 alter table public.notifikasi enable row level security;
 
--- Kebijakan profiles: hanya pemilik akun yang dapat membaca/memperbarui profil sendiri
 drop policy if exists "Apoteker baca profil sendiri" on public.profiles;
 create policy "Apoteker baca profil sendiri"
   on public.profiles for select
@@ -180,7 +218,6 @@ create policy "Apoteker update profil sendiri"
   using (id = auth.uid())
   with check (id = auth.uid());
 
--- Kebijakan notifikasi: hanya pemilik akun yang dapat mengakses riwayat notifikasinya sendiri
 drop policy if exists "Apoteker baca notifikasi sendiri" on public.notifikasi;
 create policy "Apoteker baca notifikasi sendiri"
   on public.notifikasi for select
@@ -206,14 +243,12 @@ create policy "Apoteker hapus notifikasi sendiri"
   to authenticated
   using (user_id = auth.uid());
 
--- Kebijakan faskes
 drop policy if exists "Publik baca faskes" on public.faskes;
 create policy "Publik baca faskes"
   on public.faskes for select
   to anon, authenticated
   using (true);
 
--- Kebijakan obat: publik baca yang aktif; apoteker login baca semua & CRUD
 drop policy if exists "Publik baca obat aktif" on public.obat;
 create policy "Publik baca obat aktif"
   on public.obat for select
@@ -245,7 +280,6 @@ create policy "Apoteker hapus obat"
   to authenticated
   using (true);
 
--- Kebijakan aturan_pakai: publik baca yang aktif; apoteker login baca semua & CRUD
 drop policy if exists "Publik baca aturan_pakai" on public.aturan_pakai;
 create policy "Publik baca aturan_pakai"
   on public.aturan_pakai for select
@@ -277,7 +311,47 @@ create policy "Apoteker hapus aturan_pakai"
   to authenticated
   using (true);
 
--- Kebijakan tabel etiket
+drop policy if exists "Apoteker baca pasien seinstansi" on public.pasien;
+create policy "Apoteker baca pasien seinstansi"
+  on public.pasien for select
+  to authenticated
+  using (
+    instansi_key <> ''
+    and instansi_key = public.current_user_instansi_key()
+  );
+
+drop policy if exists "Apoteker tambah pasien seinstansi" on public.pasien;
+create policy "Apoteker tambah pasien seinstansi"
+  on public.pasien for insert
+  to authenticated
+  with check (
+    instansi_key <> ''
+    and instansi_key = public.current_user_instansi_key()
+    and dibuat_oleh = auth.uid()
+  );
+
+drop policy if exists "Apoteker update pasien seinstansi" on public.pasien;
+create policy "Apoteker update pasien seinstansi"
+  on public.pasien for update
+  to authenticated
+  using (
+    instansi_key <> ''
+    and instansi_key = public.current_user_instansi_key()
+  )
+  with check (
+    instansi_key <> ''
+    and instansi_key = public.current_user_instansi_key()
+  );
+
+drop policy if exists "Apoteker hapus pasien seinstansi" on public.pasien;
+create policy "Apoteker hapus pasien seinstansi"
+  on public.pasien for delete
+  to authenticated
+  using (
+    instansi_key <> ''
+    and instansi_key = public.current_user_instansi_key()
+  );
+
 drop policy if exists "Publik baca etiket aktif terverifikasi" on public.etiket;
 create policy "Publik baca etiket aktif terverifikasi"
   on public.etiket for select
@@ -288,7 +362,17 @@ drop policy if exists "Apoteker baca etiket sendiri" on public.etiket;
 create policy "Apoteker baca etiket sendiri"
   on public.etiket for select
   to authenticated
-  using (dibuat_oleh = auth.uid());
+  using (
+    dibuat_oleh = auth.uid()
+    or (
+      pasien_id is not null
+      and exists (
+        select 1 from public.pasien p
+        where p.id = public.etiket.pasien_id
+          and p.instansi_key = public.current_user_instansi_key()
+      )
+    )
+  );
 
 drop policy if exists "Apoteker buat etiket terverifikasi" on public.etiket;
 create policy "Apoteker buat etiket terverifikasi"
@@ -298,19 +382,46 @@ create policy "Apoteker buat etiket terverifikasi"
     dibuat_oleh = auth.uid()
     and verified_by_pharmacist = true
     and aktif = true
+    and (
+      pasien_id is null
+      or exists (
+        select 1 from public.pasien p
+        where p.id = public.etiket.pasien_id
+          and p.instansi_key = public.current_user_instansi_key()
+      )
+    )
   );
 
 drop policy if exists "Apoteker update etiket sendiri" on public.etiket;
 create policy "Apoteker update etiket sendiri"
   on public.etiket for update
   to authenticated
-  using (dibuat_oleh = auth.uid())
-  with check (
+  using (
     dibuat_oleh = auth.uid()
-    and verified_by_pharmacist = true
+    or (
+      pasien_id is not null
+      and exists (
+        select 1 from public.pasien p
+        where p.id = public.etiket.pasien_id
+          and p.instansi_key = public.current_user_instansi_key()
+      )
+    )
+  )
+  with check (
+    verified_by_pharmacist = true
+    and (
+      dibuat_oleh = auth.uid()
+      or (
+        pasien_id is not null
+        and exists (
+          select 1 from public.pasien p
+          where p.id = public.etiket.pasien_id
+            and p.instansi_key = public.current_user_instansi_key()
+        )
+      )
+    )
   );
 
--- Bucket publik Supabase Storage untuk file MP3 (manual maupun otomatis)
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
 values ('audio', 'audio', true, 5242880, array['audio/mpeg', 'audio/mp3'])
 on conflict (id) do update
@@ -346,7 +457,6 @@ create policy "Apoteker perbarui audio MP3"
     and (storage.foldername(name))[1] in ('id', 'jv', 'su', 'mad')
   );
 
--- Seed Awal faskes (aman untuk kolom id bertipe uuid maupun text)
 do $$
 declare
   v_id_type text;
@@ -371,7 +481,6 @@ begin
   end if;
 end $$;
 
--- Bersihkan label lama jika sebelumnya memakai nama instansi contoh
 update public.faskes
 set nama = 'Fasilitas Kesehatan SuaraEtiket',
     kode_faskes = case
@@ -383,8 +492,110 @@ set nama = 'Fasilitas Kesehatan SuaraEtiket',
     end
 where nama ilike '%Janti%' or nama ilike '%BREXIT%';
 
+create or replace function public.ensure_faskes_for_instansi(p_nama_instansi text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_clean text;
+  v_key text;
+  v_id_type text;
+  v_has_updated_at boolean;
+  v_kode text;
+begin
+  v_clean := regexp_replace(trim(coalesce(p_nama_instansi, '')), '\s+', ' ', 'g');
+  if v_clean = '' then
+    return;
+  end if;
+
+  v_key := lower(v_clean);
+
+  if exists (
+    select 1
+    from public.faskes f
+    where regexp_replace(lower(trim(f.nama)), '\s+', ' ', 'g') = v_key
+  ) then
+    return;
+  end if;
+
+  select data_type
+    into v_id_type
+  from information_schema.columns
+  where table_schema = 'public'
+    and table_name = 'faskes'
+    and column_name = 'id';
+
+  select exists (
+    select 1
+    from information_schema.columns
+    where table_schema = 'public'
+      and table_name = 'faskes'
+      and column_name = 'updated_at'
+  ) into v_has_updated_at;
+
+  v_kode := 'SE-' || upper(substr(md5(v_key), 1, 6));
+  if exists (select 1 from public.faskes where kode_faskes = v_kode) then
+    v_kode := 'SE-' || upper(substr(md5(v_key || clock_timestamp()::text), 1, 8));
+  end if;
+
+  if v_id_type = 'uuid' then
+    if v_has_updated_at then
+      insert into public.faskes (id, nama, kode_faskes, updated_at)
+      values (gen_random_uuid(), v_clean, v_kode, now())
+      on conflict do nothing;
+    else
+      insert into public.faskes (id, nama, kode_faskes)
+      values (gen_random_uuid(), v_clean, v_kode)
+      on conflict do nothing;
+    end if;
+  else
+    if v_has_updated_at then
+      insert into public.faskes (id, nama, kode_faskes, updated_at)
+      values ('FSK-' || upper(substr(md5(v_key), 1, 8)), v_clean, v_kode, now())
+      on conflict do nothing;
+    else
+      insert into public.faskes (id, nama, kode_faskes)
+      values ('FSK-' || upper(substr(md5(v_key), 1, 8)), v_clean, v_kode)
+      on conflict do nothing;
+    end if;
+  end if;
+end;
+$$;
+
+create or replace function public.sync_profile_instansi_to_faskes()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  perform public.ensure_faskes_for_instansi(new.nama_instansi);
+  return new;
+end;
+$$;
+
+drop trigger if exists on_profile_sync_faskes on public.profiles;
+create trigger on_profile_sync_faskes
+  after insert or update of nama_instansi on public.profiles
+  for each row execute function public.sync_profile_instansi_to_faskes();
+
+do $$
+declare
+  v_row record;
+begin
+  for v_row in
+    select distinct regexp_replace(trim(nama_instansi), '\s+', ' ', 'g') as nama_bersih
+    from public.profiles
+    where trim(coalesce(nama_instansi, '')) <> ''
+    order by nama_bersih
+  loop
+    perform public.ensure_faskes_for_instansi(v_row.nama_bersih);
+  end loop;
+end $$;
+
 insert into public.obat (id, nama, dosis, bentuk, aktif) values
-  -- Obat umum (layanan primer)
   ('01', 'Parasetamol', '500 mg', 'Tablet', true),
   ('02', 'Amoksisilin', '500 mg', 'Kapsul', true),
   ('03', 'Antasida DOEN', '200 mg', 'Tablet kunyah', true),
@@ -392,7 +603,6 @@ insert into public.obat (id, nama, dosis, bentuk, aktif) values
   ('05', 'Cetirizine', '10 mg', 'Tablet', true),
   ('06', 'Omeprazole', '20 mg', 'Kapsul', true),
   ('07', 'Ambroxol', '30 mg', 'Tablet', true),
-  -- Obat penyakit kronis (layanan primer)
   ('08', 'Amlodipine', '5 mg', 'Tablet', true),
   ('09', 'Captopril', '25 mg', 'Tablet', true),
   ('10', 'Metformin', '500 mg', 'Tablet', true),
@@ -403,7 +613,6 @@ insert into public.obat (id, nama, dosis, bentuk, aktif) values
   ('15', 'Allopurinol', '100 mg', 'Tablet', true)
 on conflict (id) do nothing;
 
--- Ubah kolom frekuensi dari angka (integer) ke teks ('3x1', '2x1', '1x1') bila berasal dari skema lama
 do $$
 declare
   v_freq_type text;
@@ -417,7 +626,6 @@ begin
     and column_name = 'frekuensi';
 
   if v_freq_type in ('integer', 'smallint', 'bigint', 'numeric') then
-    -- Hapus CHECK constraint lama (mis. frekuensi >= 1) agar tidak bentrok saat diubah ke text
     for v_con in
       select c.conname
       from pg_constraint c
@@ -490,7 +698,6 @@ insert into public.aturan_pakai (id, teks_id, teks_jv, teks_su, teks_mad, frekue
   )
 on conflict (id) do nothing;
 
--- 6. Tabel laporan (Laporan kendala, saran bahasa daerah, atau masukan dari apoteker/pengguna)
 create table if not exists public.laporan (
   id text primary key,
   nama_pengirim text not null,
@@ -503,7 +710,6 @@ create table if not exists public.laporan (
   created_at timestamptz not null default now()
 );
 
--- 7. Tabel maintenance (Penanganan masalah & pemeliharaan sistem oleh admin)
 create table if not exists public.maintenance (
   id text primary key,
   laporan_id text,

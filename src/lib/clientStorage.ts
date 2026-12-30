@@ -82,7 +82,6 @@ export function writeAppSettings(settings: AppSettings): void {
       document.documentElement.dataset.textSize = settings.textSize;
     }
   } catch {
-    // Abaikan jika penyimpanan browser dibatasi
   }
 }
 
@@ -104,7 +103,6 @@ export function writeCatalogFilter(query: string): void {
   try {
     localStorage.setItem(LS_CATALOG_FILTER, query);
   } catch {
-    // Abaikan
   }
 }
 
@@ -136,7 +134,6 @@ export function writeObatDraft(draft: ObatDraft): void {
   try {
     localStorage.setItem(LS_DRAFT_OBAT, JSON.stringify(draft));
   } catch {
-    // Abaikan
   }
 }
 
@@ -145,7 +142,6 @@ export function clearNonEssentialUiStorage(): void {
     localStorage.removeItem(LS_DRAFT_OBAT);
     localStorage.removeItem(LS_CATALOG_FILTER);
   } catch {
-    // Abaikan
   }
 }
 
@@ -163,7 +159,6 @@ export function writeSidebarCollapsed(collapsed: boolean): void {
   try {
     localStorage.setItem(LS_SIDEBAR_COLLAPSED, collapsed ? '1' : '0');
   } catch {
-    // Abaikan
   }
 }
 
@@ -193,7 +188,6 @@ export function recordLoginSession(email: string): void {
     const next = [record, ...list].slice(0, 15);
     localStorage.setItem(LS_LOGIN_SESSIONS, JSON.stringify(next));
   } catch {
-    // ignore
   }
 }
 

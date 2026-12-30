@@ -72,7 +72,6 @@ export function KontakPage({
         sessionStorage.removeItem(KONTAK_DRAFT_KEY);
       }
     } catch {
-      // ignore
     }
   }, [name, instansi, replyContact, topic, message, defaultName, defaultInstansi, defaultEmail]);
 
@@ -106,7 +105,6 @@ export function KontakPage({
       try {
         sessionStorage.removeItem(KONTAK_DRAFT_KEY);
       } catch {
-        // ignore
       }
 
       const fullBody = [

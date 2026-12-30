@@ -15,7 +15,6 @@ app.set('trust proxy', 1);
 app.disable('x-powered-by');
 app.use(express.json({ limit: '128kb' }));
 
-// Rute API backend terstruktur
 app.use('/api/health', healthRoutes);
 app.use('/api/preferences/cookie', preferenceRoutes);
 app.use('/api/catalog', catalogRoutes);

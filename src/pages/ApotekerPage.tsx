@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   LayoutDashboard,
   QrCode,
   Pill,
   FileAudio,
   UserRound,
+  Users,
   Settings,
   MessageCircle,
   LogOut,
@@ -14,7 +16,6 @@ import {
   PanelLeftOpen,
   Play,
   Square,
-  Printer,
   RefreshCw,
   Volume2,
 } from 'lucide-react';
@@ -23,6 +24,7 @@ import {
   fetchEtiketList,
   updateEtiketAktif,
 } from '../lib/supabase';
+import { fetchPasienList } from '../lib/pasienService';
 import {
   checkAudioAvailable,
   createChainedAudioController,
@@ -46,19 +48,23 @@ import {
   type NotifikasiItem,
   type NotifikasiKategori,
   type Obat,
+  type Pasien,
   type PharmacistProfile,
 } from '../types';
 import { CloudIcon, MoonIcon, SunIcon, WaktuMakanBadge } from '../components/MedicalIcons';
 import { LabelSticker } from '../components/LabelSticker';
+import { StickerPrintActions } from '../components/StickerPrintActions';
 import { CatalogManager } from '../components/CatalogManager';
 import { NotificationCenter } from '../components/NotificationCenter';
 import { BerandaPage } from './BerandaPage';
+import { DataPasienPage } from './DataPasienPage';
 import { ProfilPage } from './ProfilPage';
 import { PengaturanPage } from './PengaturanPage';
 import { KontakPage } from './KontakPage';
 
 export type WorkspaceView =
   | 'beranda'
+  | 'data_pasien'
   | 'etiket'
   | 'obat'
   | 'aturan'
@@ -100,9 +106,13 @@ const VIEW_META: Record<WorkspaceView, { title: string; subtitle: string }> = {
     title: 'Beranda',
     subtitle: 'Ringkasan QR yang sudah dibuat, grafik kemajuan data, dan daftar monitoring.',
   },
+  data_pasien: {
+    title: 'Data Pasien & Rekam Medis',
+    subtitle: 'Simpan identitas pasien, NIK, No. RM, riwayat alergi, serta kelola obat dan aturan pakai khusus per pasien.',
+  },
   etiket: {
     title: 'Verifikasi & Cetak Etiket QR',
-    subtitle: 'Pilih obat, aturan pakai, dan bahasa, dengarkan audio aturan pakai, lalu cetak stiker 50×30 mm.',
+    subtitle: 'Pilih pasien (opsional), obat, aturan pakai, dan bahasa, dengarkan audio aturan pakai, lalu cetak stiker 50×30 mm via Bluetooth atau PNG.',
   },
   obat: {
     title: 'Obat',
@@ -180,7 +190,6 @@ export function ApotekerPage({
   const [aturanId, setAturanId] = useState<string>(activeAturanList[0]?.id ?? '');
   const [bahasa, setBahasa] = useState<BahasaKode>(settings.defaultBahasa);
 
-  // Gate verifikasi apoteker: hanya audio aturan pakai yang wajib diputar sebelum QR dibuat
   const [aturanAudioPlayed, setAturanAudioPlayed] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
   const [playingSource, setPlayingSource] = useState<'mp3' | 'browser' | null>(null);
@@ -191,6 +200,12 @@ export function ApotekerPage({
     'checking'
   );
   const [verifiedChecked, setVerifiedChecked] = useState(false);
+
+  const [selectedPasienId, setSelectedPasienId] = useState<string>('');
+  const [pasienList, setPasienList] = useState<Pasien[]>([]);
+  const [pasienLoading, setPasienLoading] = useState(true);
+  const [pasienError, setPasienError] = useState('');
+  const [pasienSource, setPasienSource] = useState<'supabase' | 'local'>('supabase');
 
   const [etikets, setEtikets] = useState<Etiket[]>([]);
   const [listLoading, setListLoading] = useState(true);
@@ -224,9 +239,21 @@ export function ApotekerPage({
     () => activeAturanList.find((a) => a.id === aturanId) ?? activeAturanList[0],
     [activeAturanList, aturanId]
   );
+  const selectedPasien = useMemo(
+    () => (selectedPasienId ? pasienList.find((p) => p.id === selectedPasienId) ?? null : null),
+    [pasienList, selectedPasienId]
+  );
 
-  // ID faskes internal hanya untuk foreign key tabel etiket — tidak pernah ditampilkan ke header UI
-  const internalFaskesId = faskesList[0]?.id ?? 'FSK-01';
+  const internalFaskesId = useMemo(() => {
+    const key = namaInstansi.trim().toLowerCase().replace(/\s+/g, ' ');
+    if (key) {
+      const matched = faskesList.find(
+        (f) => f.nama.trim().toLowerCase().replace(/\s+/g, ' ') === key
+      );
+      if (matched) return matched.id;
+    }
+    return faskesList[0]?.id ?? 'FSK-01';
+  }, [faskesList, namaInstansi]);
 
   const stopAudio = useCallback(() => {
     audioCtrlRef.current.stop();
@@ -288,9 +315,28 @@ export function ApotekerPage({
     }
   }, []);
 
+  const refreshPasien = useCallback(async () => {
+    setPasienLoading(true);
+    setPasienError('');
+    try {
+      const res = await fetchPasienList(namaInstansi);
+      setPasienList(res.items);
+      setPasienSource(res.source);
+      if (res.error) setPasienError(res.error);
+    } catch (err) {
+      setPasienError(err instanceof Error ? err.message : 'Gagal memuat data pasien.');
+    } finally {
+      setPasienLoading(false);
+    }
+  }, [namaInstansi]);
+
   useEffect(() => {
     refreshEtikets();
   }, [refreshEtikets]);
+
+  useEffect(() => {
+    refreshPasien();
+  }, [refreshPasien]);
 
   function handleNavigate(view: WorkspaceView) {
     stopAudio();
@@ -386,12 +432,14 @@ export function ApotekerPage({
         aturan_id: selectedAturan.id,
         bahasa,
         dibuat_oleh: userId,
+        pasien_id: selectedPasien?.id || null,
+        nama_panggilan_publik: selectedPasien?.nama_panggilan.trim() || null,
       });
       setActiveEtiket(created);
       onNotify({
         kategori: 'etiket',
         judul: 'Etiket QR berhasil dibuat',
-        pesan: `${selectedObat.nama} ${selectedObat.dosis} · ${selectedAturan.frekuensi} (${BAHASA_LABEL[bahasa]})`,
+        pesan: `${selectedPasien ? `${selectedPasien.nama_lengkap} · ` : ''}${selectedObat.nama} ${selectedObat.dosis} · ${selectedAturan.frekuensi} (${BAHASA_LABEL[bahasa]})`,
         tone: 'success',
       });
       await refreshEtikets();
@@ -446,6 +494,7 @@ export function ApotekerPage({
   const meta = VIEW_META[activeView];
 
   const mainNavItems: Array<{ id: WorkspaceView; label: string; icon: typeof QrCode; count?: number }> = [
+    { id: 'data_pasien', label: 'Data Pasien', icon: Users, count: pasienList.length },
     { id: 'etiket', label: 'Terbitkan QR', icon: QrCode },
     { id: 'obat', label: 'Tambah Obat', icon: Pill, count: obatList.length },
     { id: 'aturan', label: 'Aturan Pakai', icon: FileAudio, count: aturanList.length },
@@ -632,6 +681,25 @@ export function ApotekerPage({
               onToggleEtiketAktif={handleToggleAktif}
               onNavigateView={handleNavigate}
             />
+          ) : activeView === 'data_pasien' ? (
+            <DataPasienPage
+              pasienList={pasienList}
+              pasienLoading={pasienLoading}
+              pasienError={pasienError}
+              pasienSource={pasienSource}
+              etikets={etikets}
+              obatList={obatList}
+              aturanList={aturanList}
+              faskesId={internalFaskesId}
+              userId={userId}
+              namaInstansi={namaInstansi}
+              defaultBahasa={settings.defaultBahasa}
+              showTicketCodeOnSticker={settings.showTicketCodeOnSticker}
+              onRefreshPasien={refreshPasien}
+              onRefreshEtikets={refreshEtikets}
+              onToggleEtiketAktif={handleToggleAktif}
+              onNotify={onNotify}
+            />
           ) : activeView === 'obat' || activeView === 'aturan' ? (
             <CatalogManager
               mode={activeView}
@@ -692,7 +760,36 @@ export function ApotekerPage({
             <>
               <div className="apoteker-grid">
                 <section className="card ws-card no-print" aria-labelledby="section-pilih-title">
-                  <h2 id="section-pilih-title">1. Pilih Obat, Aturan Pakai &amp; Bahasa</h2>
+                  <h2 id="section-pilih-title">1. Pilih Pasien, Obat, Aturan Pakai &amp; Bahasa</h2>
+
+                  {pasienList.length > 0 && (
+                    <div className="field" style={{ marginBottom: '0.85rem' }}>
+                      <label htmlFor="sel-pasien">Tautkan ke Pasien (Opsional)</label>
+                      <select
+                        id="sel-pasien"
+                        value={selectedPasienId}
+                        onChange={(e) => setSelectedPasienId(e.target.value)}
+                      >
+                        <option value="">Tanpa profil pasien (umum)</option>
+                        {pasienList.map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.no_rm} — {p.nama_lengkap}
+                            {p.nama_panggilan ? ` (QR: ${p.nama_panggilan})` : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  )}
+
+                  {selectedPasien && selectedPasien.riwayat_alergi.trim() && (
+                    <div className="patient-allergy-banner" role="alert" style={{ marginBottom: '0.85rem' }}>
+                      <AlertTriangle size={16} aria-hidden="true" />
+                      <div>
+                        <strong>Perhatian Alergi ({selectedPasien.nama_lengkap}):</strong>{' '}
+                        {selectedPasien.riwayat_alergi}
+                      </div>
+                    </div>
+                  )}
 
                   <div className="form-grid-3">
                     <div className="field">
@@ -958,27 +1055,30 @@ export function ApotekerPage({
                           bahasa={activeEtiket.bahasa}
                           token={activeEtiket.token}
                           showTicketCode={settings.showTicketCodeOnSticker}
+                          namaPanggilan={activeEtiket.nama_panggilan_publik}
                         />
                       </div>
 
                       <div className="qr-url-box no-print">
-                        <span className="muted-xs">Tautan QR (token acak tanpa identitas pasien):</span>
+                        <span className="muted-xs">Tautan QR (token acak tanpa NIK/rekam medis):</span>
                         <code className="mono">{qrUrl}</code>
                       </div>
 
-                      <div className="print-actions no-print">
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          onClick={() => window.print()}
-                        >
-                          <Printer size={16} aria-hidden="true" />
-                          <span>Cetak Stiker</span>
-                        </button>
-                        <a className="btn btn-outline" href={`#/e/${activeEtiket.token}`}>
-                          Buka Halaman Pasien
-                        </a>
-                      </div>
+                      <StickerPrintActions
+                        sticker={{
+                          url: qrUrl,
+                          obat: activeObatRef,
+                          aturan: activeAturanRef,
+                          bahasa: activeEtiket.bahasa,
+                          token: activeEtiket.token,
+                          showTicketCode: settings.showTicketCodeOnSticker,
+                          namaPanggilan: activeEtiket.nama_panggilan_publik,
+                        }}
+                        patientHref={`#/e/${activeEtiket.token}`}
+                        onStatus={(tone, title, message) =>
+                          onNotify({ kategori: 'etiket', judul: title, pesan: message || '', tone })
+                        }
+                      />
                     </>
                   ) : (
                     <div className="empty-sticker no-print">
@@ -1000,7 +1100,8 @@ export function ApotekerPage({
                   <div>
                     <h2 id="section-list-title">Etiket QR Tersimpan ({etikets.length})</h2>
                     <p className="muted-sm">
-                      Tidak menyimpan nama, NIK, maupun alamat pasien.
+                      Hanya nama panggilan (opsional) yang tampil di halaman QR. NIK, No. RM, dan
+                      rekam medis tetap privat di menu Data Pasien.
                     </p>
                   </div>
                   <button type="button" className="btn btn-outline btn-xs" onClick={refreshEtikets}>
@@ -1043,6 +1144,11 @@ export function ApotekerPage({
                               <td className="mono">{item.token.slice(0, 10)}…</td>
                               <td>
                                 <strong>{o ? `${o.nama} ${o.dosis}` : item.obat_id}</strong>
+                                {item.nama_panggilan_publik && (
+                                  <div className="muted-xs">
+                                    Untuk: {item.nama_panggilan_publik}
+                                  </div>
+                                )}
                               </td>
                               <td>{a ? `${a.id} · ${a.frekuensi}` : item.aturan_id}</td>
                               <td>{BAHASA_LABEL[item.bahasa]}</td>

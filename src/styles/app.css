@@ -1,5 +1,3 @@
-/* SuaraEtiket — Editorial Healthcare Theme (Hijau Hutan, Netral Hangat-Sejuk, Aksen Oranye Lembut) */
-
 :root {
   --bg: #ffffff;
   --bg-tint: #f6f8f4;
@@ -175,7 +173,6 @@ code {
   color: var(--forest);
 }
 
-/* ---------- Buttons ---------- */
 .btn {
   display: inline-flex;
   align-items: center;
@@ -271,7 +268,6 @@ code {
   color: var(--danger-ink);
 }
 
-/* ---------- Landing Header ---------- */
 .landing-page {
   flex: 1;
   display: flex;
@@ -397,7 +393,6 @@ code {
   gap: 0.6rem;
 }
 
-/* ---------- 1. Hero ---------- */
 .hero-section {
   background: var(--bg);
   padding-block: clamp(2.25rem, 5vw, 4.25rem) clamp(1.75rem, 3vw, 2.75rem);
@@ -484,7 +479,6 @@ code {
   color: var(--border-strong);
 }
 
-/* ---------- Shared Section Styling ---------- */
 .section-block {
   padding-block: clamp(3rem, 6vw, 5rem);
 }
@@ -515,7 +509,6 @@ code {
   line-height: 1.65;
 }
 
-/* ---------- 2. Fitur Utama (Alternating Editorial Showcase) ---------- */
 .feature-bento {
   display: flex;
   flex-direction: column;
@@ -591,7 +584,6 @@ code {
   color: var(--forest);
 }
 
-/* ---------- 3. Cara Kerja (3-Step Hairline Row) ---------- */
 .steps-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -627,7 +619,6 @@ code {
   line-height: 1.6;
 }
 
-/* ---------- 4. Tentang Aplikasi ---------- */
 .about-grid {
   display: grid;
   grid-template-columns: 0.96fr 1.04fr;
@@ -704,7 +695,6 @@ code {
   line-height: 1.45;
 }
 
-/* ---------- 5. FAQ Accordion ---------- */
 .faq-layout {
   display: grid;
   grid-template-columns: 0.78fr 1.22fr;
@@ -766,7 +756,6 @@ code {
   max-width: 64ch;
 }
 
-/* ---------- 6. Contact Person ---------- */
 .contact-grid {
   display: grid;
   grid-template-columns: 0.88fr 1.12fr;
@@ -826,7 +815,6 @@ code {
   gap: 0.9rem;
 }
 
-/* ---------- Landing Footer ---------- */
 .site-footer {
   background: var(--forest);
   color: #ffffff;
@@ -875,7 +863,6 @@ code {
   color: #c8dcc4;
 }
 
-/* ---------- Shared Card & Form Elements ---------- */
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
@@ -942,7 +929,6 @@ code {
   color: var(--ink-muted);
 }
 
-/* ---------- Alerts ---------- */
 .alert-warn,
 .alert-danger,
 .alert-ok,
@@ -978,7 +964,6 @@ code {
   color: var(--forest);
 }
 
-/* ---------- Medical Icons ---------- */
 .icon-md {
   width: 34px;
   height: 34px;
@@ -1048,7 +1033,6 @@ code {
   border-color: #3730a3;
 }
 
-/* ---------- Login / Register Page (#/login) ---------- */
 .login-page {
   flex: 1;
   display: flex;
@@ -1164,7 +1148,6 @@ code {
   background: var(--border);
 }
 
-/* ---------- Apoteker Workspace (#/apoteker) ---------- */
 .workspace {
   flex: 1;
   display: flex;
@@ -1404,7 +1387,6 @@ code {
   gap: 0.75rem;
 }
 
-/* ---------- Thermal Sticker Panel ---------- */
 .print-panel {
   display: flex;
   flex-direction: column;
@@ -1516,7 +1498,6 @@ code {
   font-size: 0.92rem;
 }
 
-/* ---------- Data Table ---------- */
 .section-gap {
   margin-top: 1.25rem;
 }
@@ -1571,7 +1552,6 @@ code {
   color: var(--ink-muted);
 }
 
-/* ---------- Patient View (#/e/{token}) ---------- */
 .patient-page {
   flex: 1;
   display: flex;
@@ -1704,7 +1684,6 @@ code {
   text-align: center;
 }
 
-/* ---------- Workspace Footer ---------- */
 .app-footer {
   border-top: 1px solid var(--border);
   background: #ffffff;
@@ -1723,7 +1702,6 @@ code {
   color: var(--forest);
 }
 
-/* ---------- Workspace Tabs & Catalog Manager ---------- */
 .workspace-tabs {
   display: inline-flex;
   flex-wrap: wrap;
@@ -1936,7 +1914,6 @@ code {
   font-weight: 600;
 }
 
-/* ---------- Cookie Banner ---------- */
 .cookie-banner {
   position: fixed;
   left: 0;
@@ -1970,7 +1947,6 @@ code {
   flex-shrink: 0;
 }
 
-/* ---------- Responsive ---------- */
 @media (max-width: 980px) {
   .hero-grid,
   .about-grid,
@@ -2070,12 +2046,10 @@ code {
   }
 }
 
-/* ---------- Text Size Preference ---------- */
 html[data-text-size='large'] {
   font-size: 17.5px;
 }
 
-/* ---------- Workspace Sidebar Shell ---------- */
 .ws-shell {
   min-height: 100vh;
   display: grid;
@@ -2386,7 +2360,6 @@ html[data-text-size='large'] {
   line-height: 1.45;
 }
 
-/* ---------- Notification Center ---------- */
 .notif-wrap {
   position: relative;
 }
@@ -2553,7 +2526,6 @@ html[data-text-size='large'] {
   line-height: 1.4;
 }
 
-/* ---------- Toast Pop-up Viewport ---------- */
 .toast-viewport {
   position: fixed;
   right: 1rem;
@@ -2633,7 +2605,6 @@ html[data-text-size='large'] {
   flex-shrink: 0;
 }
 
-/* ---------- Profile, Settings, Contact & Onboarding ---------- */
 .profile-grid,
 .settings-grid,
 .contact-dev-grid {
@@ -2845,7 +2816,6 @@ html[data-text-size='large'] {
   }
 }
 
-/* ---------- Desktop Icon-Rail Collapsed Sidebar ---------- */
 .ws-brand-btn {
   background: none;
   border: none;
@@ -2917,7 +2887,6 @@ html[data-text-size='large'] {
   }
 }
 
-/* ---------- Beranda KPI Strip ---------- */
 .kpi-strip {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -2959,7 +2928,6 @@ html[data-text-size='large'] {
   color: var(--ink-muted);
 }
 
-/* ---------- Beranda Progress Chart ---------- */
 .chart-card {
   display: flex;
   flex-direction: column;
@@ -3083,7 +3051,6 @@ html[data-text-size='large'] {
   color: var(--ink-muted);
 }
 
-/* ---------- Beranda Monitoring Section ---------- */
 .monitor-body {
   margin-top: 1.1rem;
   display: flex;
@@ -3196,7 +3163,6 @@ html[data-text-size='large'] {
   color: var(--primary);
 }
 
-/* ---------- Beranda QR List Toolbar & Preview Modal ---------- */
 .qr-toolbar-controls {
   display: flex;
   flex-wrap: wrap;
@@ -3293,7 +3259,6 @@ html[data-text-size='large'] {
   }
 }
 
-/* ---------- Admin Panel Navigation & Cards ---------- */
 .admin-tabs-nav {
   display: flex;
   flex-wrap: wrap;
@@ -3580,6 +3545,267 @@ html[data-text-size='large'] {
   background: var(--bg-tint);
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-sm);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.thermal-nick {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.printer-actions-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+}
+
+.printer-actions-panel .print-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.printer-actions-panel.is-compact .btn {
+  min-height: 40px;
+  padding: 0.45rem 0.9rem;
+  font-size: 0.86rem;
+}
+
+.printer-conn-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.45rem 0.75rem;
+  background: var(--ok-bg);
+  border: 1px solid var(--ok-border);
+  border-radius: var(--radius-sm);
+  font-size: 0.85rem;
+}
+
+.printer-conn-row .btn-link-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.patient-greeting {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--primary);
+  margin-bottom: 0.15rem;
+}
+
+.patient-detail-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.patient-detail-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+}
+
+.patient-profile-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.patient-meta-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.2rem;
+}
+
+.patient-name-link {
+  padding: 0;
+  border: none;
+  background: none;
+  font-family: inherit;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--forest);
+  text-align: left;
+  cursor: pointer;
+}
+
+.patient-name-link:hover {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.patient-sub-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 0.18rem;
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.patient-allergy-text {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  color: var(--danger-ink);
+  font-weight: 600;
+}
+
+.patient-allergy-banner {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  padding: 0.78rem 0.95rem;
+  background: var(--danger-bg);
+  border: 1px solid var(--danger-border);
+  border-radius: var(--radius-sm);
+  color: var(--danger-ink);
+  font-size: 0.9rem;
+  margin-bottom: 1rem;
+}
+
+.patient-allergy-banner svg {
+  flex-shrink: 0;
+  margin-top: 0.12rem;
+}
+
+.patient-allergy-banner p {
+  margin-top: 0.15rem;
+  color: var(--danger-ink);
+}
+
+.patient-record-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.9rem 1.25rem;
+  padding-block: 0.85rem;
+  border-top: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 0.75rem;
+}
+
+.patient-record-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.18rem;
+  min-width: 0;
+}
+
+.patient-record-cell.is-wide {
+  grid-column: 1 / -1;
+}
+
+.patient-record-cell dt {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.patient-record-cell dd {
+  font-size: 0.94rem;
+  font-weight: 500;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.patient-nik-row {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  flex-wrap: wrap;
+}
+
+.patient-nik-row .btn-link-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.qr-modal-card.is-wide {
+  width: min(640px, 100%);
+}
+
+.pasien-modal-scroll {
+  max-height: calc(100vh - 2rem);
+  overflow-y: auto;
+}
+
+.form-section-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--forest);
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--border);
+}
+
+.modal-foot-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border);
+}
+
+.field textarea {
+  width: 100%;
+  padding: 0.6rem 0.78rem;
+  font-family: inherit;
+  font-size: 0.94rem;
+  color: var(--ink);
+  background: #ffffff;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  resize: vertical;
+}
+
+@media (max-width: 640px) {
+  .patient-record-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .patient-detail-topbar,
+  .patient-detail-actions {
+    width: 100%;
+  }
+
+  .patient-detail-actions .btn {
+    flex: 1;
+  }
+
+  .printer-actions-panel .print-actions .btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+
+  .modal-foot-row .btn {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

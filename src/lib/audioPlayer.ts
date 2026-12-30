@@ -21,17 +21,11 @@ export interface ChainedAudioController {
   ) => void;
 }
 
-/**
- * Mengecek apakah URL audio benar-benar mengembalikan file audio (bukan HTML 404 SPA fallback).
- * Berguna untuk memberi tahu apoteker sebelum menekan tombol Putar.
- */
 export async function checkAudioAvailable(src: string): Promise<boolean> {
   const trimmed = src.trim();
   if (!trimmed) return false;
   if (trimmed.startsWith('data:audio/')) return true;
 
-  // Untuk URL lintas-origin (misalnya Supabase Storage), biarkan elemen <audio> memvalidasi
-  // jika server membatasi HEAD lewat CORS.
   const isLocal = trimmed.startsWith('/');
   if (!isLocal) {
     try {
@@ -54,11 +48,6 @@ export async function checkAudioAvailable(src: string): Promise<boolean> {
   }
 }
 
-/**
- * Pengendali audio MP3 statis berurutan tanpa autoplay.
- * Memakai ulang satu elemen HTMLAudioElement agar transisi obat -> aturan tetap
- * diizinkan kebijakan autoplay browser mobile (iOS Safari / Chrome Android).
- */
 export function createChainedAudioController(): ChainedAudioController {
   let sharedAudio: HTMLAudioElement | null = null;
   let runId = 0;
@@ -80,7 +69,6 @@ export function createChainedAudioController(): ChainedAudioController {
       try {
         sharedAudio.currentTime = 0;
       } catch {
-        // Abaikan jika metadata audio belum dimuat
       }
     }
   };
@@ -144,10 +132,6 @@ export function createChainedAudioController(): ChainedAudioController {
   return { stop, playSingle, playSequence };
 }
 
-/**
- * Fallback suara perangkat/browser (Web Speech API, gratis tanpa kuota).
- * Dipakai hanya saat file MP3 belum tersedia atau kuota pembuatan MP3 otomatis habis.
- */
 export function isBrowserVoiceSupported(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -161,7 +145,6 @@ export function stopBrowserVoice(): void {
   try {
     window.speechSynthesis.cancel();
   } catch {
-    // Abaikan error pembatalan browser
   }
 }
 

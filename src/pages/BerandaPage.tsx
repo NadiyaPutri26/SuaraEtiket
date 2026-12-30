@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Printer, RefreshCw, Search, X } from 'lucide-react';
+import { RefreshCw, Search, X } from 'lucide-react';
 import {
   BAHASA_AKTIF,
   BAHASA_LABEL,
@@ -13,6 +13,7 @@ import {
 } from '../types';
 import { isBrowserVoiceSupported } from '../lib/audioPlayer';
 import { LabelSticker } from '../components/LabelSticker';
+import { StickerPrintActions } from '../components/StickerPrintActions';
 import type { WorkspaceView } from './ApotekerPage';
 
 type PeriodFilter = '7d' | '30d' | 'all';
@@ -181,7 +182,6 @@ function buildProgressBuckets(
     return { buckets, totalInRange, undatedCount };
   }
 
-  // Period: 'all' — group by month across actual timestamps
   const monthMap = new Map<string, ChartBucket>();
   const touchMonth = (dt: Date): ChartBucket => {
     const key = toMonthKey(dt);
@@ -371,7 +371,6 @@ export function BerandaPage({
     ? `${window.location.origin}/#/e/${encodeURIComponent(previewEtiket.token)}`
     : '';
 
-  // Chart SVG dimensions
   const svgW = 760;
   const svgH = 250;
   const padL = 38;
@@ -396,7 +395,6 @@ export function BerandaPage({
 
   return (
     <div className="stack-lg">
-      {/* 1. Ringkasan 4 Metrik */}
       <section className="kpi-strip no-print" aria-label="Ringkasan data ruang kerja">
         <div className="kpi-item">
           <span className="kpi-label">QR Aktif</span>
@@ -426,7 +424,6 @@ export function BerandaPage({
         </div>
       </section>
 
-      {/* 2. Grafik Kemajuan Gabungan */}
       <section className="card ws-card chart-card no-print" aria-labelledby="chart-title">
         <div className="chart-head">
           <div>
@@ -508,7 +505,6 @@ export function BerandaPage({
               role="img"
               aria-label="Grafik batang gabungan jumlah pembuatan etiket QR, obat, dan aturan pakai"
             >
-              {/* Gridlines & Y-axis labels */}
               {yTicks.map((tick) => {
                 const y = padT + plotH - (tick / yMax) * plotH;
                 return (
@@ -535,7 +531,6 @@ export function BerandaPage({
                 );
               })}
 
-              {/* Bars */}
               {chartData.buckets.map((bucket, i) => {
                 const xStart = padL + i * slotW;
                 const xGroup = xStart + (slotW - groupW) / 2;
@@ -617,7 +612,6 @@ export function BerandaPage({
         )}
       </section>
 
-      {/* 3. Daftar Monitoring */}
       <section className="card ws-card no-print" aria-labelledby="monitor-title">
         <div className="panel-title-row">
           <div>
@@ -795,7 +789,6 @@ export function BerandaPage({
         )}
       </section>
 
-      {/* 4. Daftar QR yang Sudah Dibuat */}
       <section className="card ws-card no-print" aria-labelledby="beranda-qr-title">
         <div className="table-toolbar">
           <div>
@@ -929,7 +922,6 @@ export function BerandaPage({
         )}
       </section>
 
-      {/* Modal Pratinjau & Cetak QR */}
       {previewEtiket && (
         <div
           className="qr-modal-backdrop"
@@ -955,42 +947,46 @@ export function BerandaPage({
             </div>
 
             {previewObat && previewAturan ? (
-              <div className="print-target">
-                <LabelSticker
-                  url={previewUrl}
-                  obat={previewObat}
-                  aturan={previewAturan}
-                  bahasa={previewEtiket.bahasa}
-                  token={previewEtiket.token}
-                  showTicketCode={showTicketCodeOnSticker}
+              <>
+                <div className="print-target">
+                  <LabelSticker
+                    url={previewUrl}
+                    obat={previewObat}
+                    aturan={previewAturan}
+                    bahasa={previewEtiket.bahasa}
+                    token={previewEtiket.token}
+                    showTicketCode={showTicketCodeOnSticker}
+                    namaPanggilan={previewEtiket.nama_panggilan_publik}
+                  />
+                </div>
+                <div className="qr-url-box no-print">
+                  <span className="muted-xs">Tautan halaman pasien:</span>
+                  <code className="mono">{previewUrl}</code>
+                </div>
+                <StickerPrintActions
+                  compact
+                  sticker={{
+                    url: previewUrl,
+                    obat: previewObat,
+                    aturan: previewAturan,
+                    bahasa: previewEtiket.bahasa,
+                    token: previewEtiket.token,
+                    showTicketCode: showTicketCodeOnSticker,
+                    namaPanggilan: previewEtiket.nama_panggilan_publik,
+                  }}
+                  patientHref={`#/e/${previewEtiket.token}`}
                 />
-              </div>
+              </>
             ) : (
               <p className="muted-sm no-print">
                 Detail obat atau aturan untuk etiket ini tidak lagi ditemukan di daftar aktif.
               </p>
             )}
 
-            <div className="qr-url-box no-print">
-              <span className="muted-xs">Tautan halaman pasien:</span>
-              <code className="mono">{previewUrl}</code>
-            </div>
-
-            <div className="print-actions no-print">
+            <div className="modal-foot-row no-print">
               <button
                 type="button"
-                className="btn btn-primary"
-                onClick={() => window.print()}
-              >
-                <Printer size={16} aria-hidden="true" />
-                <span>Cetak Stiker</span>
-              </button>
-              <a className="btn btn-outline" href={`#/e/${previewEtiket.token}`}>
-                Buka Halaman Pasien
-              </a>
-              <button
-                type="button"
-                className="btn btn-outline"
+                className="btn btn-outline btn-sm"
                 onClick={() => setPreviewEtiket(null)}
               >
                 Tutup

@@ -70,7 +70,6 @@ function saveStoredLaporan(list: LaporanUser[]): void {
   try {
     localStorage.setItem(LS_KEY_LAPORAN, JSON.stringify(list));
   } catch {
-    // Abaikan jika browser storage penuh/dibatasi
   }
 }
 
@@ -92,11 +91,8 @@ function saveStoredMaintenance(list: MaintenanceItem[]): void {
   try {
     localStorage.setItem(LS_KEY_MAINTENANCE, JSON.stringify(list));
   } catch {
-    // Abaikan
   }
 }
-
-// ----------------- LAPORAN OPERATIONS -----------------
 
 export async function fetchLaporanList(): Promise<LaporanUser[]> {
   if (supabase) {
@@ -111,7 +107,6 @@ export async function fetchLaporanList(): Promise<LaporanUser[]> {
         return data as LaporanUser[];
       }
     } catch {
-      // Fallback ke penyimpanan lokal
     }
   }
   return getStoredLaporan();
@@ -136,7 +131,6 @@ export async function createLaporan(input: {
     created_at: new Date().toISOString(),
   };
 
-  // Simpan ke Supabase jika tabel siap
   if (supabase) {
     try {
       await supabase.from('laporan').insert({
@@ -150,11 +144,9 @@ export async function createLaporan(input: {
         created_at: newLaporan.created_at,
       });
     } catch {
-      // lanjut simpan lokal
     }
   }
 
-  // Simpan ke local storage
   const current = getStoredLaporan();
   const updated = [newLaporan, ...current.filter((item) => item.id !== newLaporan.id)];
   saveStoredLaporan(updated);
@@ -177,7 +169,6 @@ export async function updateLaporanStatus(
         })
         .eq('id', id);
     } catch {
-      // lanjut fallback
     }
   }
 
@@ -200,14 +191,11 @@ export async function deleteLaporan(id: string): Promise<void> {
     try {
       await supabase.from('laporan').delete().eq('id', id);
     } catch {
-      // fallback
     }
   }
   const current = getStoredLaporan();
   saveStoredLaporan(current.filter((item) => item.id !== id));
 }
-
-// ----------------- MAINTENANCE OPERATIONS -----------------
 
 export async function fetchMaintenanceList(): Promise<MaintenanceItem[]> {
   if (supabase) {
@@ -222,7 +210,6 @@ export async function fetchMaintenanceList(): Promise<MaintenanceItem[]> {
         return data as MaintenanceItem[];
       }
     } catch {
-      // Fallback
     }
   }
   return getStoredMaintenance();
@@ -264,14 +251,12 @@ export async function createMaintenance(input: {
         updated_at: newMnt.updated_at,
       });
     } catch {
-      // fallback
     }
   }
 
   const current = getStoredMaintenance();
   saveStoredMaintenance([newMnt, ...current]);
 
-  // Jika dibuat dari laporan tertentu, update status laporan terkait menjadi 'dalam_penanganan'
   if (input.laporan_id) {
     await updateLaporanStatus(
       input.laporan_id,
@@ -303,7 +288,6 @@ export async function updateMaintenanceStatus(
         })
         .eq('id', id);
     } catch {
-      // fallback
     }
   }
 
@@ -320,7 +304,6 @@ export async function updateMaintenanceStatus(
   });
   saveStoredMaintenance(updated);
 
-  // Jika maintenance selesai dan ditautkan ke laporan, update laporan menjadi 'selesai'
   if (status === 'selesai' && item?.laporan_id) {
     await updateLaporanStatus(
       item.laporan_id,
@@ -337,7 +320,6 @@ export async function deleteMaintenance(id: string): Promise<void> {
     try {
       await supabase.from('maintenance').delete().eq('id', id);
     } catch {
-      // fallback
     }
   }
   const current = getStoredMaintenance();

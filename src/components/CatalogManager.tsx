@@ -114,14 +114,12 @@ export function CatalogManager({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState<string>(() => readCatalogFilter());
 
-  // Form Obat (tanpa audio)
   const initialDraft = useMemo(() => readObatDraft(), []);
   const [obatId, setObatId] = useState<string>(() => initialDraft?.id || getNextObatId(obatList));
   const [obatNama, setObatNama] = useState<string>(() => initialDraft?.nama || '');
   const [obatDosis, setObatDosis] = useState<string>(() => initialDraft?.dosis || '');
   const [obatBentuk, setObatBentuk] = useState<string>(() => initialDraft?.bentuk || 'Tablet');
 
-  // Form Aturan Pakai (dengan teks & audio 4 bahasa)
   const [aturanId, setAturanId] = useState<string>(() => getNextAturanId(aturanList));
   const [aturanFrekuensi, setAturanFrekuensi] = useState<'1x1' | '2x1' | '3x1'>('3x1');
   const [aturanWaktuMakan, setAturanWaktuMakan] = useState<WaktuMakan>('sesudah');
@@ -155,7 +153,6 @@ export function CatalogManager({
   }, [mode, editingId, obatId, obatNama, obatDosis, obatBentuk]);
 
   useEffect(() => {
-    // Bersihkan mode edit saat pengguna berpindah halaman Obat <-> Aturan
     setEditingId(null);
     setStatusMsg('');
     setErrorMsg('');
@@ -1103,7 +1100,6 @@ export function CatalogManager({
         )}
       </section>
 
-      {/* Tabel Data */}
       <section
         className="card ws-card"
         aria-labelledby={mode === 'obat' ? 'catalog-obat-list-title' : 'catalog-aturan-list-title'}
