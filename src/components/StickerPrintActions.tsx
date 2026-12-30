@@ -1,14 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Bluetooth, Download, Printer, Share2, Unplug } from 'lucide-react';
+import { Download, Printer, Unplug } from 'lucide-react';
 import {
   connectBluetoothPrinter,
   disconnectBluetoothPrinter,
   downloadStickerPng,
   getConnectedPrinterName,
-  isFileShareSupported,
   isWebBluetoothSupported,
   printStickerViaBluetooth,
-  shareStickerPng,
   subscribePrinterDisconnect,
   type StickerRenderOptions,
 } from '../lib/thermalPrinter';
@@ -34,19 +32,18 @@ export function StickerPrintActions({
     null
   );
   const btSupported = isWebBluetoothSupported();
-  const shareSupported = isFileShareSupported();
 
   useEffect(() => {
     return subscribePrinterDisconnect(() => {
       setPrinterName(null);
       setInlineMsg({
         tone: 'info',
-        text: 'Koneksi printer Bluetooth terputus. Tekan Cetak Bluetooth untuk menyambung ulang.',
+        text: 'Koneksi printer terputus. Tekan Cetak QR untuk menyambung ulang.',
       });
     });
   }, []);
 
-  async function handleBluetoothPrint() {
+  async function handlePrintQr() {
     setInlineMsg(null);
     const alreadyConnected = Boolean(getConnectedPrinterName());
     setPrinterState(alreadyConnected ? 'printing' : 'connecting');
@@ -61,14 +58,17 @@ export function StickerPrintActions({
       setPrinterName(printedOn);
       const text = `Stiker berhasil dikirim ke ${printedOn}.`;
       setInlineMsg({ tone: 'ok', text });
-      onStatus?.('success', 'Cetak Bluetooth berhasil', text);
+      onStatus?.('success', 'Cetak QR berhasil', text);
     } catch (err) {
       const msg =
         err instanceof Error
           ? err.message
-          : 'Gagal mencetak lewat Bluetooth. Coba gunakan Unduh PNG 50×30 mm.';
-      setInlineMsg({ tone: 'err', text: msg });
-      onStatus?.('error', 'Cetak Bluetooth gagal', msg);
+          : 'Gagal mencetak lewat Bluetooth. Silakan gunakan tombol Unduh PNG.';
+      const isCancelled = msg.toLowerCase().includes('dibatalkan');
+      setInlineMsg({ tone: isCancelled ? 'info' : 'err', text: msg });
+      if (!isCancelled) {
+        onStatus?.('error', 'Cetak QR gagal', msg);
+      }
     } finally {
       setPrinterState('idle');
     }
@@ -84,27 +84,13 @@ export function StickerPrintActions({
     setInlineMsg(null);
     try {
       const fileName = await downloadStickerPng(sticker);
-      const text = `Gambar stiker disimpan (${fileName}). Buka di aplikasi printer thermal Anda untuk cetak 50×30 mm.`;
+      const text = `Gambar stiker disimpan (${fileName}).`;
       setInlineMsg({ tone: 'ok', text });
-      onStatus?.('success', 'PNG 50×30 mm diunduh', fileName);
+      onStatus?.('success', 'PNG diunduh', fileName);
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Gagal membuat file PNG stiker.';
       setInlineMsg({ tone: 'err', text: msg });
       onStatus?.('error', 'Gagal mengunduh PNG', msg);
-    }
-  }
-
-  async function handleSharePng() {
-    setInlineMsg(null);
-    try {
-      const shared = await shareStickerPng(sticker);
-      if (!shared) {
-        await handleDownloadPng();
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.toLowerCase().includes('abort') || msg.toLowerCase().includes('cancel')) return;
-      await handleDownloadPng();
     }
   }
 
@@ -116,16 +102,16 @@ export function StickerPrintActions({
         <button
           type="button"
           className="btn btn-primary"
-          onClick={handleBluetoothPrint}
+          onClick={handlePrintQr}
           disabled={busy}
         >
-          <Bluetooth size={16} aria-hidden="true" />
+          <Printer size={16} aria-hidden="true" />
           <span>
             {printerState === 'connecting'
               ? 'Menghubungkan…'
               : printerState === 'printing'
                 ? 'Mencetak…'
-                : 'Cetak Bluetooth'}
+                : 'Cetak QR'}
           </span>
         </button>
 
@@ -136,29 +122,7 @@ export function StickerPrintActions({
           disabled={busy}
         >
           <Download size={16} aria-hidden="true" />
-          <span>Unduh PNG 50×30 mm</span>
-        </button>
-
-        {shareSupported && (
-          <button
-            type="button"
-            className="btn btn-outline"
-            onClick={handleSharePng}
-            disabled={busy}
-          >
-            <Share2 size={16} aria-hidden="true" />
-            <span>Bagikan ke App Printer</span>
-          </button>
-        )}
-
-        <button
-          type="button"
-          className="btn btn-outline"
-          onClick={() => window.print()}
-          disabled={busy}
-        >
-          <Printer size={16} aria-hidden="true" />
-          <span>Cetak Browser</span>
+          <span>Unduh PNG</span>
         </button>
 
         {patientHref && (
@@ -195,8 +159,8 @@ export function StickerPrintActions({
 
       <p className="field-hint">
         {btSupported
-          ? 'Dialog cetak bawaan Android hanya mendeteksi printer Wi-Fi. Untuk printer thermal Bluetooth, tekan Cetak Bluetooth (khusus printer BLE di Chrome) atau Unduh PNG 50×30 mm lalu cetak lewat aplikasi printer Anda.'
-          : 'Browser ini tidak mendukung Web Bluetooth langsung. Gunakan Chrome di Android/Desktop, atau tekan Unduh PNG 50×30 mm untuk mencetak lewat aplikasi printer thermal Bluetooth Anda.'}
+          ? 'Tekan Cetak QR untuk mencetak langsung ke printer thermal Bluetooth aktif, atau Unduh PNG untuk cetak 50×30 mm lewat aplikasi printer.'
+          : 'Browser ini belum mendukung Web Bluetooth. Gunakan Chrome di Android/Desktop untuk Cetak QR, atau tekan Unduh PNG untuk cetak lewat aplikasi printer.'}
       </p>
     </div>
   );
